@@ -26,14 +26,19 @@
 - **Safety**: rule changes are shown before they are applied; an SSH lockout guard warns
   (Enter twice to override) when a change would block sshd; Undo restores the rules from
   before the last change (it never turns the firewall on or off).
-- **Log**: which programs use which ports, in and out. Each line is a program and a port
-  in one direction (IN: someone connected to a port it listens on; OUT: it connected to a
-  remote port), with the latest remote address and how many connections were seen; `*`
-  marks lines with connections open now. ufw's own log lines (`[UFW BLOCK]` and so on)
-  are listed too, in and out. New connections and ufw events are also written to
-  `~/.local/state/ipdoit-for-cardputer-zero/traffic.log` (rotated at 512 KB).
-  Connections are sampled every 2 seconds while Ipdoit is open, so very short ones can be
-  missed; ufw lines come from the kernel log and are not missed.
+- **Log**: which programs use which ports, in and out, and which package they came from.
+  Each line is a program and a port in one direction (IN: someone connected to a port it
+  listens on; OUT: it connected to a remote port), with the latest remote address and how
+  many connections were seen; `*` marks lines with connections open now. Enter shows the
+  executable (or the script, for `python3 script.py` and the like), the dpkg package that
+  owns it, marked *store app* for CardputerZero store packages, and every remote address.
+  Programs no package owns are shown in yellow. ufw's own log lines (`[UFW BLOCK]` and so
+  on) are listed too, in and out. Connections are sampled every 2 seconds while Ipdoit is
+  open, so very short ones can be missed; ufw lines come from the kernel log.
+- **History** in SQLite at `~/.local/state/ipdoit-for-cardputer-zero/traffic.db`: one row
+  per connection or ufw event, kept 30 days; the Log page opens with the last 7 days. To
+  spare the microSD card, rows are written in one transaction every 5 minutes (or every
+  2000 rows) and when Ipdoit quits, never per connection.
 - **sudo password** asked on launch, kept in memory only.
 
 See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for scope, design decisions and planned
@@ -48,7 +53,7 @@ features.
 | Rules | `Up`/`Down` select, `A`/`Enter` add with form, `T` type a rule, `D`/`Del` delete |
 | Ports | `Up`/`Down` select, `Enter` Blocked > LAN > Allowed, `U` undo |
 | Networks | `Up`/`Down` select, `Enter` toggle current network, `D` remove from whitelist |
-| Log | `Up`/`Down` select, `Enter` details (all remote addresses), `Tab` All > In > Out > UFW log, `L` ufw logging off > low > medium, `D`/`Del` clear the list |
+| Log | `Up`/`Down` select, `Enter` details (program, package, remote addresses), `Tab` All > In > Out > Store apps > No package > UFW log, `L` ufw logging off > low > medium, `D`/`Del` clear the list (history is kept) |
 | Add rule | `Up`/`Down` field, `Tab`/`Shift`+`Tab` change choice (on a text field: next field), `1`-`5` preset, `Enter` check |
 | Confirm | `Enter` apply (twice when there is a warning), `Esc` cancel |
 
@@ -87,6 +92,24 @@ ipdoit-helper undo
 ipdoit-helper logging medium
 ipdoit-helper watch 2        # stream traffic frames (what the Log page reads)
 ```
+
+## Querying the traffic history
+
+```shell
+db=~/.local/state/ipdoit-for-cardputer-zero/traffic.db
+sqlite3 -box $db "select * from summary limit 20"
+# outgoing ports per package this week
+sqlite3 -box $db "select package, port, count(*) n, count(distinct peer) peers
+  from event where dir='out' and kind='conn' and ts > unixepoch()-7*86400
+  group by package, port order by n desc"
+# programs that no package owns
+sqlite3 -box $db "select distinct program, exe from event where kind='conn' and package is null"
+# store apps and where they connect
+sqlite3 -box $db "select package, peer, port, count(*) from event where store=1 group by 1,2,3"
+```
+
+The `sqlite3` tool is not needed by Ipdoit (SQLite is built in); `sudo apt install sqlite3`
+to query from the shell.
 
 ## Following network changes
 

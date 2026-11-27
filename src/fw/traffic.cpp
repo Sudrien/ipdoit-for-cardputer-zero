@@ -59,12 +59,10 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::string iso_time(std::time_t t) {
-    char buf[32];
-    std::tm tm{};
-    localtime_r(&t, &tm);
-    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &tm);
-    return buf;
+std::string entry_key(bool in, bool ufw, const std::string& action, const std::string& proto,
+                      int port, const std::string& process, const std::string& exe) {
+    return std::string(in ? "i" : "o") + (ufw ? "u" + action : "s") + " " + proto + " " +
+           std::to_string(port) + " " + process + "|" + exe;
 }
 
 } // namespace
@@ -72,6 +70,30 @@ std::string iso_time(std::time_t t) {
 std::string Connection::id() const {
     return proto + " " + local_addr + " " + std::to_string(local_port) + " " + peer_addr + " " +
            std::to_string(peer_port);
+}
+
+ProcMap parse_procs(const std::string& text) {
+    ProcMap out;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::vector<std::string> f;
+        size_t start = 0;
+        while (true) {
+            const auto tab = line.find('\t', start);
+            f.push_back(line.substr(start, tab == std::string::npos ? std::string::npos
+                                                                    : tab - start));
+            if (tab == std::string::npos) break;
+            start = tab + 1;
+        }
+        if (f.size() < 4 || !all_digits(f[0])) continue;
+        ProcInfo p;
+        p.exe = f[1];
+        p.package = f[2] == "-" ? "" : f[2];
+        p.store = f[3] == "1";
+        out[std::atoi(f[0].c_str())] = std::move(p);
+    }
+    return out;
 }
 
 std::vector<Connection> parse_connections(const std::string& text) {
@@ -98,6 +120,8 @@ std::vector<Connection> parse_connections(const std::string& text) {
             const auto start = users + 9;
             const auto end = line.find('"', start);
             if (end != std::string::npos) c.process = line.substr(start, end - start);
+            const auto pid = line.find("pid=", start);
+            if (pid != std::string::npos) c.pid = std::atoi(line.c_str() + pid + 4);
         }
         out.push_back(std::move(c));
     }
@@ -146,21 +170,22 @@ bool is_incoming(const Connection& c, const std::vector<Socket>& listening) {
     return false;
 }
 
-std::string format_log_line(std::time_t when, const std::string& dir, const std::string& proto,
-                            int port, const std::string& who, const std::string& peer) {
-    std::string w = who.empty() ? "?" : who;
-    for (auto& ch : w) {
-        if (std::isspace(static_cast<unsigned char>(ch))) ch = '_';
+std::string display_name(const TrafficEntry& e) {
+    if (e.ufw) return "[" + e.action + "]";
+    if (e.exe.empty()) return e.process;
+    const auto slash = e.exe.rfind('/');
+    const std::string base = slash == std::string::npos ? e.exe : e.exe.substr(slash + 1);
+    // comm is cut to 15 characters, so a prefix match counts as the same name
+    if (base == e.process || (e.process.size() >= 15 && base.rfind(e.process, 0) == 0)) {
+        return e.process;
     }
-    return iso_time(when) + " " + dir + " " + proto + " " + std::to_string(port) + " " + w +
-           " " + (peer.empty() ? "-" : peer);
+    return e.process + ":" + base;
 }
 
 TrafficEntry& TrafficLog::entry(bool in, bool ufw, const std::string& action,
                                 const std::string& proto, int port, const std::string& process,
-                                std::time_t now) {
-    const std::string key = std::string(in ? "i" : "o") + (ufw ? "u" + action : "s") + " " +
-                            proto + " " + std::to_string(port) + " " + process;
+                                const std::string& exe, std::time_t now) {
+    const std::string key = entry_key(in, ufw, action, proto, port, process, exe);
     auto it = entries_.find(key);
     if (it == entries_.end()) {
         TrafficEntry e;
@@ -170,6 +195,7 @@ TrafficEntry& TrafficLog::entry(bool in, bool ufw, const std::string& action,
         e.proto = proto;
         e.port = port;
         e.process = process;
+        e.exe = exe;
         e.first = now;
         it = entries_.emplace(key, std::move(e)).first;
     }
@@ -178,15 +204,21 @@ TrafficEntry& TrafficLog::entry(bool in, bool ufw, const std::string& action,
 }
 
 void TrafficLog::add_snapshot(const std::vector<Socket>& listening,
-                              const std::vector<Connection>& conns, std::time_t now,
-                              std::vector<std::string>* new_lines) {
+                              const std::vector<Connection>& conns, const ProcMap& procs,
+                              std::time_t now, std::vector<TrafficRow>* rows) {
     for (auto& kv : entries_) kv.second.active = 0;
     std::set<std::string> open;
     for (const auto& c : conns) {
         const bool in = is_incoming(c, listening);
         const int port = in ? c.local_port : c.peer_port;
         const std::string who = c.process.empty() ? "?" : c.process;
-        auto& e = entry(in, false, "", c.proto, port, who, now);
+        const auto proc = procs.find(c.pid);
+        const ProcInfo info = proc == procs.end() ? ProcInfo{} : proc->second;
+        auto& e = entry(in, false, "", c.proto, port, who, info.exe, now);
+        if (!info.exe.empty()) {
+            e.package = info.package;
+            e.store = info.store;
+        }
         ++e.active;
         const auto id = c.id();
         open.insert(id);
@@ -194,9 +226,18 @@ void TrafficLog::add_snapshot(const std::vector<Socket>& listening,
         ++e.count;
         e.last_peer = c.peer_addr;
         if (e.peers.size() < kMaxPeers) e.peers.insert(c.peer_addr);
-        if (new_lines) {
-            new_lines->push_back(format_log_line(now, in ? "IN" : "OUT", c.proto, port, who,
-                                                 c.peer_addr));
+        if (rows) {
+            TrafficRow r;
+            r.ts = now;
+            r.in = in;
+            r.proto = c.proto;
+            r.port = port;
+            r.program = who;
+            r.exe = info.exe;
+            r.package = info.package;
+            r.store = info.store;
+            r.peer = c.peer_addr;
+            rows->push_back(std::move(r));
         }
     }
     open_ = std::move(open);
@@ -204,20 +245,52 @@ void TrafficLog::add_snapshot(const std::vector<Socket>& listening,
 }
 
 void TrafficLog::add_ufw(const std::vector<UfwEvent>& events, std::time_t now,
-                         std::vector<std::string>* new_lines) {
+                         std::vector<TrafficRow>* rows) {
     for (const auto& ev : events) {
         const std::string peer = ev.in ? ev.src : ev.dst;
-        auto& e = entry(ev.in, true, ev.action, ev.proto, ev.dport, "", now);
+        auto& e = entry(ev.in, true, ev.action, ev.proto, ev.dport, "", "", now);
         ++e.count;
         e.last_peer = peer;
         if (e.peers.size() < kMaxPeers) e.peers.insert(peer);
-        if (new_lines) {
-            std::string tag = "UFW_" + ev.action;
-            for (auto& ch : tag) {
-                if (ch == ' ') ch = '_';
-            }
-            new_lines->push_back(format_log_line(now, ev.in ? "IN" : "OUT", ev.proto, ev.dport,
-                                                 tag, peer));
+        if (rows) {
+            TrafficRow r;
+            r.ts = now;
+            r.in = ev.in;
+            r.ufw = true;
+            r.action = ev.action;
+            r.proto = ev.proto;
+            r.port = ev.dport;
+            r.peer = peer;
+            r.iface = ev.iface;
+            rows->push_back(std::move(r));
+        }
+    }
+    trim();
+}
+
+void TrafficLog::add_history(const std::vector<TrafficEntry>& history) {
+    for (const auto& h : history) {
+        const auto key = entry_key(h.in, h.ufw, h.action, h.proto, h.port, h.process, h.exe);
+        auto it = entries_.find(key);
+        if (it == entries_.end()) {
+            TrafficEntry e = h;
+            e.active = 0;
+            entries_.emplace(key, std::move(e));
+            continue;
+        }
+        auto& e = it->second;
+        e.count += h.count;
+        e.first = std::min(e.first, h.first);
+        if (h.last > e.last) {
+            e.last = h.last;
+            e.last_peer = h.last_peer;
+        }
+        for (const auto& p : h.peers) {
+            if (e.peers.size() < kMaxPeers) e.peers.insert(p);
+        }
+        if (e.package.empty()) {
+            e.package = h.package;
+            e.store = h.store;
         }
     }
     trim();

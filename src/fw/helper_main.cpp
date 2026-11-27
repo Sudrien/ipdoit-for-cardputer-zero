@@ -24,7 +24,8 @@
 //   nm-hook-on | nm-hook-off               link / unlink the NetworkManager dispatcher hook
 //                                          (re-syncs My network rules on network changes)
 //   watch [seconds]                        stream traffic frames until stdout closes:
-//                                          sockets, connections and new [UFW ...] log lines
+//                                          sockets, connections, the program and dpkg
+//                                          package behind each socket, new [UFW ...] lines
 //   logging <off|low|medium|high>          set ufw's packet logging level
 
 #include "logic.h"
@@ -41,8 +42,10 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
-#include <set>
+#include <climits>
 #include <csignal>
+#include <map>
+#include <set>
 #include <sstream>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -297,19 +300,145 @@ private:
     std::streamoff offset_ = -1;
 };
 
+// Which program (and dpkg package) is behind a socket. Package lookups run dpkg-query,
+// which is slow on the CM0, so they are cached per path until dpkg's status file changes.
+class ProcResolver {
+public:
+    // "<pid>\t<exe>\t<package or ->\t<1 if a CardputerZero store app>" per pid
+    std::string describe(const std::set<int>& pids) {
+        check_dpkg_changed();
+        std::string out;
+        for (const int pid : pids) {
+            const auto path = program_path(pid);
+            if (path.empty()) continue;
+            const auto& pkg = package_of(path);
+            out += std::to_string(pid) + "\t" + path + "\t" + (pkg.empty() ? "-" : pkg) + "\t" +
+                   (is_store(pkg) ? "1" : "0") + "\n";
+        }
+        return out;
+    }
+
+    // every "pid=N" in ss output
+    static std::set<int> pids_in(const std::string& ss) {
+        std::set<int> pids;
+        size_t pos = 0;
+        while ((pos = ss.find("pid=", pos)) != std::string::npos) {
+            pos += 4;
+            const int pid = std::atoi(ss.c_str() + pos);
+            if (pid > 0) pids.insert(pid);
+        }
+        return pids;
+    }
+
+private:
+    // The executable, or for an interpreter (python3 script.py) the script it runs.
+    static std::string program_path(int pid) {
+        const std::string proc = "/proc/" + std::to_string(pid);
+        char buf[PATH_MAX];
+        const auto n = ::readlink((proc + "/exe").c_str(), buf, sizeof(buf) - 1);
+        if (n <= 0) return {};
+        std::string exe(buf, static_cast<size_t>(n));
+        const auto del = exe.find(" (deleted)");
+        if (del != std::string::npos) exe.erase(del); // upgraded while running
+        const auto base = fs::path(exe).filename().string();
+        static const char* const kInterpreters[] = {"python", "perl", "node", "ruby", "bash",
+                                                    "sh", "dash", "lua", "php"};
+        bool interpreter = false;
+        for (const char* i : kInterpreters) {
+            if (base.rfind(i, 0) == 0) interpreter = true;
+        }
+        if (!interpreter) return exe;
+        const auto cmdline = read_file(proc + "/cmdline");
+        size_t start = cmdline.find('\0');
+        while (start != std::string::npos && start + 1 < cmdline.size()) {
+            const auto end = cmdline.find('\0', start + 1);
+            const auto arg = cmdline.substr(start + 1, end == std::string::npos
+                                                           ? std::string::npos
+                                                           : end - start - 1);
+            if (arg == "-m" || arg == "-c") break; // module / inline code: keep the interpreter
+            if (!arg.empty() && arg[0] == '/') {
+                std::error_code ec;
+                if (fs::is_regular_file(arg, ec)) return fs::weakly_canonical(arg, ec).string();
+            }
+            if (arg.empty() || arg[0] != '-') break; // first non-option is the script
+            start = end;
+        }
+        return exe;
+    }
+
+    void check_dpkg_changed() {
+        std::error_code ec;
+        const auto t = fs::last_write_time("/var/lib/dpkg/status", ec);
+        if (!ec && t != status_time_) {
+            status_time_ = t;
+            packages_.clear();
+            store_.clear();
+        }
+    }
+
+    const std::string& package_of(const std::string& path) {
+        auto it = packages_.find(path);
+        if (it != packages_.end()) return it->second;
+        std::string pkg = query(path);
+        // merged /usr: dpkg may know /bin/x while the kernel reports /usr/bin/x
+        if (pkg.empty() && path.rfind("/usr/", 0) == 0) pkg = query(path.substr(4));
+        return packages_[path] = pkg;
+    }
+
+    static std::string query(const std::string& path) {
+        std::string out;
+        if (run({"dpkg-query", "-S", path}, out) != 0) return {};
+        std::istringstream in(out);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.rfind("diversion ", 0) == 0) continue;
+            const auto colon = line.find(": ");
+            if (colon == std::string::npos) continue;
+            std::string pkg = line.substr(0, line.find(", ") < colon ? line.find(", ") : colon);
+            const auto arch = pkg.find(':');
+            if (arch != std::string::npos) pkg.erase(arch);
+            return pkg;
+        }
+        return {};
+    }
+
+    // Store apps ship their launcher entry under /usr/share/APPLaunch/.
+    bool is_store(const std::string& pkg) {
+        if (pkg.empty()) return false;
+        auto it = store_.find(pkg);
+        if (it != store_.end()) return it->second;
+        bool store = false;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator("/var/lib/dpkg/info", ec)) {
+            const auto name = e.path().filename().string();
+            if (name != pkg + ".list" && name.rfind(pkg + ":", 0) != 0) continue;
+            if (name.size() < 5 || name.compare(name.size() - 5, 5, ".list") != 0) continue;
+            if (read_file(e.path().string()).find("/usr/share/APPLaunch/") != std::string::npos) {
+                store = true;
+            }
+        }
+        return store_[pkg] = store;
+    }
+
+    fs::file_time_type status_time_{};
+    std::map<std::string, std::string> packages_;
+    std::map<std::string, bool> store_;
+};
+
 int cmd_watch(const std::vector<std::string>& a) {
     int seconds = a.empty() ? 2 : std::atoi(a[0].c_str());
     if (seconds < 1 || seconds > 60) seconds = 2;
     std::signal(SIGPIPE, SIG_IGN); // a closed stdout ends the loop below instead
     UfwLogReader ufw_log;
-    std::string out;
+    ProcResolver procs;
+    std::string listen, conns;
     while (true) {
-        std::string frame = "@listen\n";
-        run({"ss", "-H", "-tulpn"}, out);
-        frame += out;
-        frame += "@conns\n";
-        run({"ss", "-H", "-tunp"}, out);
-        frame += out;
+        run({"ss", "-H", "-tulpn"}, listen);
+        run({"ss", "-H", "-tunp"}, conns);
+        std::string frame = "@listen\n" + listen + "@conns\n" + conns;
+        auto pids = ProcResolver::pids_in(conns);
+        for (const int pid : ProcResolver::pids_in(listen)) pids.insert(pid);
+        frame += "@procs\n" + procs.describe(pids);
         bool history = false;
         const auto events = ufw_log.read(history);
         frame += history ? "@ufwold\n" : "@ufw\n";

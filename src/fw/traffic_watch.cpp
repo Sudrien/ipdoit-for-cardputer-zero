@@ -11,15 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <filesystem>
-#include <fstream>
-
-namespace fs = std::filesystem;
-
 namespace fw {
 namespace {
-
-constexpr std::uintmax_t kMaxLogBytes = 512 * 1024; // then rotate to traffic.log.1
 
 void wipe(std::string& s) {
     volatile char* p = s.empty() ? nullptr : &s[0];
@@ -36,7 +29,7 @@ TrafficWatcher::~TrafficWatcher() {
     stop();
 }
 
-std::string TrafficWatcher::log_path() {
+std::string TrafficWatcher::db_path() {
     std::string base;
     if (const char* x = std::getenv("XDG_STATE_HOME"); x && x[0] == '/') {
         base = x;
@@ -47,7 +40,7 @@ std::string TrafficWatcher::log_path() {
     else {
         base = "/tmp";
     }
-    return base + "/ipdoit-for-cardputer-zero/traffic.log";
+    return base + "/ipdoit-for-cardputer-zero/traffic.db";
 }
 
 void TrafficWatcher::start() {
@@ -73,42 +66,58 @@ TrafficWatcher::Snapshot TrafficWatcher::snapshot() const {
     s.revision = revision_.load();
     s.running = running_;
     s.error = error_;
+    s.db_error = db_error_;
+    s.unsaved = unsaved_;
     s.entries = log_.entries();
     return s;
 }
 
-void TrafficWatcher::append_log(const std::vector<std::string>& lines) {
-    if (lines.empty()) return;
-    const fs::path path = log_path();
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-    if (fs::exists(path, ec) && fs::file_size(path, ec) > kMaxLogBytes) {
-        fs::rename(path, path.string() + ".1", ec);
-    }
-    std::ofstream f(path, std::ios::app);
-    for (const auto& l : lines) f << l << '\n';
+void TrafficWatcher::open_history() {
+    std::string err;
+    const bool ok = db_.open(db_path(), kKeepDays, err);
+    std::vector<TrafficEntry> history;
+    if (ok) history = db_.load_summary(std::time(nullptr) - kHistoryDays * 86400LL);
+    std::lock_guard<std::mutex> lock(mutex_);
+    db_error_ = ok ? "" : err;
+    log_.add_history(history);
+    ++revision_;
 }
 
 void TrafficWatcher::handle_frame(std::map<std::string, std::string>& sections) {
     const std::time_t now = std::time(nullptr);
     const auto listening = parse_ss(sections["listen"]);
     const auto conns = parse_connections(sections["conns"]);
+    const auto procs = parse_procs(sections["procs"]);
     const auto events = parse_ufw_log(sections["ufw"]);
-    const auto history = parse_ufw_log(sections["ufwold"]); // shown, not written again
-    std::vector<std::string> lines;
+    // ufw lines from before this session: shown only when nothing was saved yet, since the
+    // history already has the ones seen in earlier sessions
+    const auto before = db_.is_open() ? std::vector<UfwEvent>{} : parse_ufw_log(sections["ufwold"]);
+    std::vector<TrafficRow> rows;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         running_ = true;
         error_.clear();
-        log_.add_ufw(history, now, nullptr);
-        log_.add_ufw(events, now, &lines);
-        log_.add_snapshot(listening, conns, now, &lines);
+        log_.add_ufw(before, now, nullptr);
+        log_.add_ufw(events, now, &rows);
+        log_.add_snapshot(listening, conns, procs, now, &rows);
     }
-    append_log(lines);
+    std::string err;
+    bool flushed_ok = true;
+    if (db_.is_open()) {
+        db_.queue(std::move(rows));
+        if (db_.due(now, kFlushSeconds, kFlushRows)) flushed_ok = db_.flush(now, &err);
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        unsaved_ = db_.pending();
+        if (!flushed_ok) db_error_ = err;
+        else if (db_.is_open()) db_error_.clear();
+    }
     ++revision_;
 }
 
 void TrafficWatcher::loop() {
+    open_history();
     while (!stop_) {
         std::map<std::string, std::string> sections;
         std::string current;
@@ -152,6 +161,7 @@ void TrafficWatcher::loop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     }
+    db_.close(); // writes what is still queued
 }
 
 } // namespace fw

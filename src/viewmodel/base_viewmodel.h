@@ -125,7 +125,7 @@ public:
     void refresh();
 
     // ---- traffic log ----
-    enum class LogFilter { All, In, Out, Ufw, Count };
+    enum class LogFilter { All, In, Out, Store, Unpackaged, Ufw, Count };
     const std::vector<fw::TrafficEntry>& log_entries() const { return log_entries_; }
     size_t log_total() const { return traffic_.entries.size(); }
     int log_index() const { return log_index_; }
@@ -133,6 +133,7 @@ public:
     static const char* log_filter_label(LogFilter f);
     bool traffic_running() const { return traffic_.running; }
     const std::string& traffic_error() const { return traffic_.error; }
+    const std::string& traffic_db_error() const { return traffic_.db_error; }
     void cycle_log_filter();
     void clear_log();
     void show_log_details();

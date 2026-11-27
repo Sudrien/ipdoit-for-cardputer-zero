@@ -50,7 +50,7 @@ PageHelp help_for(model::AppPage page) {
                                   {"< > or 1-5", "Other pages"}}}, 4};
         case model::AppPage::Log:
             return {"LOG", {{{"UP / DOWN", "Select"}, {"ENTER", "Details"},
-                             {"TAB", "All / In / Out / UFW"}, {"L", "ufw logging level"},
+                             {"TAB", "Filter: in, out, store, ..."}, {"L", "ufw logging level"},
                              {"D / DEL", "Clear list"}}}, 5};
         case model::AppPage::AddRule:
             return {"ADD RULE", {{{"UP / DOWN", "Field"}, {"TAB / S-TAB", "Change choice"},

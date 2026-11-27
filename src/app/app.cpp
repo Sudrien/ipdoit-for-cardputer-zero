@@ -18,6 +18,7 @@
 #include "theme.h"
 #include "toast.h"
 
+#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -53,6 +54,14 @@
 
 namespace app {
 namespace {
+
+// SIGTERM / SIGINT / SIGHUP end the main loop normally, so destructors run and the traffic
+// history writes its last batch.
+volatile std::sig_atomic_t g_stop_signal = 0;
+
+void on_stop_signal(int) {
+    g_stop_signal = 1;
+}
 
 void quit_requested_observer(lv_observer_t* observer, lv_subject_t* subject) {
     auto* running = static_cast<bool*>(lv_observer_get_user_data(observer));
@@ -318,13 +327,16 @@ int Application::run() {
                                                         &dark_mode_persistence);
 
     bool running = true;
+    std::signal(SIGTERM, on_stop_signal);
+    std::signal(SIGINT, on_stop_signal);
+    std::signal(SIGHUP, on_stop_signal);
     auto* quit_observer = lv_subject_add_observer(view_model.quit_requested_subject(),
                                                   quit_requested_observer,
                                                   &running);
 
     LOG_INFO("LVGL app started at {}x{}", lv_display_get_horizontal_resolution(display),
              lv_display_get_vertical_resolution(display));
-    while (running
+    while (running && !g_stop_signal
 #if USE_DESKTOP
            && simulator_frame.process_events()
 #endif

@@ -144,11 +144,26 @@ Keyboard-driven (46-key matrix).
   (`@listen`, `@conns`, `@ufw`/`@ufwold`, `@end`); it exits when its stdout closes and is
   restarted after 5 seconds if it stops. Polling with a sudo call per sample would fill the
   auth log.
-- **Log file**: new connections and ufw events are appended to
-  `$XDG_STATE_HOME/ipdoit-for-cardputer-zero/traffic.log` (default
-  `~/.local/state/...`), one line each:
-  `2026-11-27T10:00:01 OUT tcp 443 curl 93.184.216.34`, ufw events as `UFW_BLOCK` in place
-  of the program. Rotated to `traffic.log.1` at 512 KB. Written by the app as the user.
+- **Program and package**: for each socket's pid, the helper reads `/proc/<pid>/exe`
+  (for an interpreter such as python3, perl, node or sh: the script from its command line)
+  and asks `dpkg-query -S` which package owns it, trying the path without `/usr` for
+  merged-/usr systems. Lookups are cached per path until `/var/lib/dpkg/status` changes.
+  A package is a **store app** when its file list (`/var/lib/dpkg/info/<pkg>.list`) has
+  files under `/usr/share/APPLaunch/`, where CardputerZero store packages install their
+  launcher entries. Programs no package owns are highlighted. The helper sends them as
+  `@procs` lines: `<pid>\t<path>\t<package|->\t<0|1>`.
+- **History**: SQLite, `$XDG_STATE_HOME/ipdoit-for-cardputer-zero/traffic.db` (default
+  `~/.local/state/...`), written by the app as the user. Table `event` (one row per
+  connection or ufw event: ts, dir, kind, action, proto, port, program, exe, package,
+  store, peer, iface) and view `summary`. Rows older than 30 days are deleted on start; the
+  Log page opens with the last 7 days. SQLite is built in statically from the pinned
+  amalgamation (3.50.4), so the package has no new dependency;
+  `-DIPDOIT_SYSTEM_SQLITE=ON` uses the system library instead.
+- **microSD wear**: rows are queued in memory and written in one transaction every
+  5 minutes, or at 2000 queued rows, and when Ipdoit quits (also on SIGTERM / SIGINT /
+  SIGHUP, which now end the main loop normally). Journal mode TRUNCATE with
+  synchronous=NORMAL: no journal file created and deleted per commit, no fsync of the
+  journal. A crash or power loss loses at most the last 5 minutes of history.
 - Only while Ipdoit is open; no background service (see Packaging).
 - **ufw logging level**: `L` cycles off > low > medium through the Confirm page
   (`ipdoit-helper logging <level>`). low logs blocked packets; medium also logs new allowed

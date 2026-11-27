@@ -8,6 +8,10 @@
 #include "net.h"
 #include "parse.h"
 #include "traffic.h"
+#include "traffic_db.h"
+
+#include <filesystem>
+#include <unistd.h>
 
 #include <cstdio>
 #include <string>
@@ -370,10 +374,19 @@ void test_traffic() {
     CHECK(is_incoming(conns[0], listening));
     CHECK(!is_incoming(conns[1], listening));
 
+    CHECK(conns[1].pid == 901);
+    const auto procs = parse_procs("900\t/usr/sbin/sshd\topenssh-server\t0\n"
+                                   "901\t/usr/bin/curl\tcurl\t0\n"
+                                   "2\t/opt/app/bin/weather\tweather-app\t1\n"
+                                   "bad line\n");
+    CHECK(procs.size() == 3 && procs.at(901).package == "curl" && procs.at(2).store);
+
     TrafficLog log;
-    std::vector<std::string> lines;
-    log.add_snapshot(listening, conns, 1000, &lines);
+    std::vector<TrafficRow> lines;
+    log.add_snapshot(listening, conns, procs, 1000, &lines);
     CHECK(lines.size() == 4);
+    CHECK(lines[1].program == "curl" && lines[1].package == "curl" && !lines[1].in &&
+          lines[1].port == 443 && lines[1].exe == "/usr/bin/curl");
     auto entries = log.entries();
     CHECK(entries.size() == 3); // sshd in 22, curl out 443 (x2), avahi out 5353
     int curl = -1;
@@ -384,10 +397,10 @@ void test_traffic() {
           entries[curl].active == 2 && entries[curl].peers.size() == 2);
     // same snapshot again: nothing new
     lines.clear();
-    log.add_snapshot(listening, conns, 1002, &lines);
+    log.add_snapshot(listening, conns, procs, 1002, &lines);
     CHECK(lines.empty());
     // connections closed: entries stay, inactive
-    log.add_snapshot(listening, {}, 1004, &lines);
+    log.add_snapshot(listening, {}, procs, 1004, &lines);
     entries = log.entries();
     CHECK(entries.size() == 3 && entries[0].active == 0);
 
@@ -408,11 +421,84 @@ void test_traffic() {
     lines.clear();
     log.add_ufw(events, 1010, &lines);
     CHECK(lines.size() == 4);
-    CHECK(lines[2].find(" OUT udp 53 UFW_BLOCK 8.8.8.8") != std::string::npos);
+    CHECK(lines[2].ufw && !lines[2].in && lines[2].proto == "udp" && lines[2].port == 53 &&
+          lines[2].peer == "8.8.8.8" && lines[2].iface == "wlan0" && lines[2].action == "BLOCK");
     CHECK(log.entries().size() == 7);
+
+    TrafficEntry named;
+    named.process = "python3";
+    named.exe = "/home/pi/monitor.py";
+    CHECK(display_name(named) == "python3:monitor.py");
+    named.process = "sshd";
+    named.exe = "/usr/sbin/sshd";
+    CHECK(display_name(named) == "sshd");
+    named.process = "very-long-progr"; // comm is cut to 15 characters
+    named.exe = "/usr/bin/very-long-program-name";
+    CHECK(display_name(named) == "very-long-progr");
 
     CHECK(parse_status_verbose("Status: active\nLogging: on (medium)\n").logging == "medium");
     CHECK(parse_status_verbose("Status: inactive\nLogging: off\n").logging == "off");
+}
+
+void test_traffic_db() {
+    const std::string path = "/tmp/ipdoit_fw_tests_" + std::to_string(::getpid()) + ".db";
+    std::filesystem::remove(path);
+    const std::time_t now = std::time(nullptr);
+    auto row = [now](bool in, const char* program, int port, const char* peer, int age) {
+        TrafficRow r;
+        r.ts = now - age;
+        r.in = in;
+        r.proto = "tcp";
+        r.port = port;
+        r.program = program;
+        r.exe = std::string("/usr/bin/") + program;
+        r.package = program;
+        r.store = std::string(program) == "weather";
+        r.peer = peer;
+        return r;
+    };
+    {
+        TrafficDb db;
+        std::string err;
+        CHECK(db.open(path, 30, err));
+        db.queue({row(false, "curl", 443, "1.1.1.1", 100), row(false, "curl", 443, "8.8.8.8", 50)});
+        // batching: nothing is due right after opening, until the interval or the row cap
+        CHECK(!db.due(now, 300, 1000));
+        CHECK(db.due(now, 300, 2));
+        CHECK(db.due(now + 300, 300, 1000));
+        db.queue({row(false, "weather", 443, "9.9.9.9", 10),
+                  row(true, "sshd", 22, "192.168.1.5", 40 * 86400)}); // too old: pruned next open
+        CHECK(db.pending() == 4);
+        CHECK(db.flush(now, &err));
+        CHECK(db.pending() == 0);
+        db.queue({row(false, "curl", 443, "1.0.0.1", 5)});
+    } // destructor writes what is queued
+    {
+        TrafficDb db;
+        std::string err;
+        CHECK(db.open(path, 30, err)); // deletes the 40-day-old row
+        auto summary = db.load_summary(now - 7 * 86400);
+        CHECK(summary.size() == 2);
+        const TrafficEntry* curl = nullptr;
+        const TrafficEntry* weather = nullptr;
+        for (const auto& e : summary) {
+            if (e.process == "curl") curl = &e;
+            if (e.process == "weather") weather = &e;
+        }
+        CHECK(curl && curl->count == 3 && curl->last_peer == "1.0.0.1" && curl->peers.size() == 3 &&
+              curl->package == "curl" && !curl->in && curl->port == 443);
+        CHECK(weather && weather->store);
+
+        TrafficLog log;
+        log.add_history(summary);
+        log.add_history(summary); // merging adds counts
+        const auto entries = log.entries();
+        CHECK(entries.size() == 2);
+        for (const auto& e : entries) {
+            if (e.process == "curl") CHECK(e.count == 6 && e.active == 0);
+        }
+    }
+    std::filesystem::remove(path);
 }
 
 int main() {
@@ -429,6 +515,7 @@ int main() {
     test_ssh_guard();
     test_port_toggles();
     test_traffic();
+    test_traffic_db();
     {
         CHECK(parse_state("@status\nStatus: inactive\n").nm_hook == -1);
         CHECK(parse_state("@status\nStatus: inactive\n@nmhook\n0\n").nm_hook == 0);

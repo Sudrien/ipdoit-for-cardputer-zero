@@ -434,14 +434,15 @@ void LogScreen::refresh() {
                                    tr(BaseViewModel::log_filter_label(vm.log_filter())),
                                    vm.log_entries().size(), vm.log_total(), ufw.c_str())
                           .c_str());
-    set_tone(header_, vm.traffic_running() ? kToneMuted : kToneWarn);
+    set_tone(header_, vm.traffic_running() && vm.traffic_db_error().empty() ? kToneMuted
+                                                                             : kToneWarn);
 
     std::vector<std::string> rows;
     std::vector<int> tones;
     for (const auto& e : vm.log_entries()) {
         const std::string dir = e.in ? "IN " : "OUT";
         const std::string port = e.port ? std::to_string(e.port) : "-";
-        const std::string who = e.ufw ? "[" + e.action + "]" : e.process;
+        const std::string who = fw::display_name(e);
         std::string count = "x" + std::to_string(e.count);
         if (e.active) count = "*" + count;
         rows.push_back(dir + " " + e.proto + " " + port + "\t" + who + "\t" + e.last_peer + "\t" +
@@ -449,6 +450,7 @@ void LogScreen::refresh() {
         int tone = kToneNormal;
         if (e.ufw) tone = e.action.find("BLOCK") != std::string::npos ? kToneBad : kToneWarn;
         else if (!e.active) tone = kToneMuted;
+        else if (e.package.empty() && !e.exe.empty()) tone = kToneWarn; // not from a package
         tones.push_back(tone);
     }
     if (rows.empty()) {

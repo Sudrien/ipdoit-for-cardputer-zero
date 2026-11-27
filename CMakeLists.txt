@@ -435,6 +435,36 @@ target_link_libraries(${PROJECT_NAME}_platform
 # ====================================================
 find_package(Threads REQUIRED)
 
+# SQLite for the traffic history. The amalgamation is built in statically by default, so
+# the package gains no runtime dependency and cross builds need nothing in the sysroot.
+# -DIPDOIT_SYSTEM_SQLITE=ON links the system libsqlite3 instead.
+option(IPDOIT_SYSTEM_SQLITE "Link the system SQLite instead of building the amalgamation" OFF)
+if(IPDOIT_SYSTEM_SQLITE)
+    find_package(SQLite3 REQUIRED)
+    set(IPDOIT_SQLITE_TARGET SQLite::SQLite3)
+else()
+    FetchContent_Declare(
+        sqlite_amalgamation
+        URL https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip
+            https://github.com/mesonbuild/wrapdb/releases/download/sqlite3_3.50.4-1/sqlite-amalgamation-3500400.zip
+        URL_HASH SHA256=1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(sqlite_amalgamation)
+    add_library(ipdoit_sqlite3 STATIC "${sqlite_amalgamation_SOURCE_DIR}/sqlite3.c")
+    target_include_directories(ipdoit_sqlite3 PUBLIC "${sqlite_amalgamation_SOURCE_DIR}")
+    target_compile_definitions(ipdoit_sqlite3 PRIVATE
+        SQLITE_DQS=0
+        SQLITE_DEFAULT_MEMSTATUS=0
+        SQLITE_OMIT_DEPRECATED
+        SQLITE_OMIT_LOAD_EXTENSION
+        SQLITE_THREADSAFE=1
+    )
+    set_target_properties(ipdoit_sqlite3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(ipdoit_sqlite3 PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+    set(IPDOIT_SQLITE_TARGET ipdoit_sqlite3)
+endif()
+
 file(GLOB_RECURSE FW_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fw/*.cpp"
 )
@@ -453,6 +483,8 @@ target_include_directories(${PROJECT_NAME}_fw
 target_link_libraries(${PROJECT_NAME}_fw
     PUBLIC
         Threads::Threads
+    PRIVATE
+        ${IPDOIT_SQLITE_TARGET}
 )
 
 # Root helper: every privileged step (run via sudo by the app, or by the dispatcher).

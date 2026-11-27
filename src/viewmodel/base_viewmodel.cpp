@@ -651,6 +651,8 @@ const char* BaseViewModel::log_filter_label(LogFilter f) {
     switch (f) {
         case LogFilter::In: return "In";
         case LogFilter::Out: return "Out";
+        case LogFilter::Store: return "Store apps";
+        case LogFilter::Unpackaged: return "No package";
         case LogFilter::Ufw: return "UFW log";
         default: return "All";
     }
@@ -662,13 +664,16 @@ void BaseViewModel::rebuild_log() {
     if (log_index_ >= 0 && log_index_ < static_cast<int>(log_entries_.size())) {
         const auto& e = log_entries_[log_index_];
         selected_key = std::string(e.in ? "i" : "o") + (e.ufw ? "u" + e.action : "s") + e.proto +
-                       std::to_string(e.port) + e.process;
+                       std::to_string(e.port) + e.process + "|" + e.exe;
     }
     log_entries_.clear();
     for (const auto& e : traffic_.entries) {
         switch (log_filter_) {
             case LogFilter::In: if (!e.in || e.ufw) continue; break;
             case LogFilter::Out: if (e.in || e.ufw) continue; break;
+            case LogFilter::Store: if (e.ufw || !e.store) continue; break;
+            // programs no dpkg package owns: built by hand, pip/npm installs, scripts in home
+            case LogFilter::Unpackaged: if (e.ufw || !e.package.empty()) continue; break;
             case LogFilter::Ufw: if (!e.ufw) continue; break;
             default: break;
         }
@@ -678,7 +683,7 @@ void BaseViewModel::rebuild_log() {
     for (size_t i = 0; i < log_entries_.size() && !selected_key.empty(); ++i) {
         const auto& e = log_entries_[i];
         const auto key = std::string(e.in ? "i" : "o") + (e.ufw ? "u" + e.action : "s") +
-                         e.proto + std::to_string(e.port) + e.process;
+                         e.proto + std::to_string(e.port) + e.process + "|" + e.exe;
         if (key == selected_key) index = static_cast<int>(i);
     }
     log_index_ = index;
@@ -695,7 +700,7 @@ void BaseViewModel::cycle_log_filter() {
 
 void BaseViewModel::clear_log() {
     watcher_->clear();
-    notice(tr("Log cleared (the log file is kept)"));
+    notice(tr("List cleared (the history is kept)"));
 }
 
 void BaseViewModel::show_log_details() {
@@ -717,6 +722,14 @@ void BaseViewModel::show_log_details() {
     else {
         text += i18n::format("%s, %s, %s port %s", e.process.c_str(),
                              tr(e.in ? "incoming" : "outgoing"), e.proto.c_str(), port.c_str());
+        if (!e.exe.empty()) text += "\n" + e.exe;
+        if (!e.package.empty()) {
+            text += "\n" + i18n::format(e.store ? "Package: %s (store app)" : "Package: %s (deb)",
+                                        e.package.c_str());
+        }
+        else if (!e.exe.empty()) {
+            text += "\n" + std::string(tr("Package: none (not installed by dpkg)"));
+        }
         text += "\n" + i18n::format("Open now: %d", e.active);
     }
     text += "\n" + i18n::format("Seen: %d time(s), %s - %s", e.count, when(e.first).c_str(),
@@ -724,7 +737,12 @@ void BaseViewModel::show_log_details() {
     text += "\n" + std::string(tr(e.in ? "From:" : "To:"));
     for (const auto& p : e.peers) text += "\n  " + p;
     if (e.peers.size() >= fw::TrafficLog::kMaxPeers) text += "\n  ...";
-    text += "\n\n" + i18n::format("Log file: %s", fw::TrafficWatcher::log_path().c_str());
+    text += "\n\n" + i18n::format("History: %s", fw::TrafficWatcher::db_path().c_str());
+    if (traffic_.unsaved) {
+        text += "\n" + i18n::format("%zu new row(s) are written within %d min.", traffic_.unsaved,
+                                    fw::TrafficWatcher::kFlushSeconds / 60);
+    }
+    if (!traffic_.db_error.empty()) text += "\n" + traffic_.db_error;
     show_message(tr("Traffic"), text, AppPage::Log);
 }
 
@@ -744,7 +762,7 @@ void BaseViewModel::cycle_ufw_logging() {
                     "make a lot of log lines.");
     }
     else {
-        c.note = tr("No more ufw lines in the Log page. Program connections are still listed.");
+        c.note = tr("No more ufw lines on the Log page. Program connections are still listed.");
     }
     open_confirm(std::move(c));
 }
