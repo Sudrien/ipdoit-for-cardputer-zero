@@ -69,6 +69,7 @@ IPDOIT_SCREEN(StatusScreen,
 IPDOIT_SCREEN(RulesScreen, lv_obj_t* header_ = nullptr; lv_obj_t* list_ = nullptr;)
 IPDOIT_SCREEN(PortsScreen, lv_obj_t* header_ = nullptr; lv_obj_t* list_ = nullptr;)
 IPDOIT_SCREEN(NetworksScreen, lv_obj_t* header_ = nullptr; lv_obj_t* list_ = nullptr;)
+IPDOIT_SCREEN(LogScreen, lv_obj_t* header_ = nullptr; lv_obj_t* list_ = nullptr;)
 IPDOIT_SCREEN(AddRuleScreen, lv_obj_t* list_ = nullptr; lv_obj_t* footer_ = nullptr;)
 IPDOIT_SCREEN(FreeFormScreen, lv_obj_t* field_ = nullptr; lv_obj_t* text_ = nullptr;
               lv_obj_t* footer_ = nullptr;)

@@ -26,6 +26,14 @@
 - **Safety**: rule changes are shown before they are applied; an SSH lockout guard warns
   (Enter twice to override) when a change would block sshd; Undo restores the rules from
   before the last change (it never turns the firewall on or off).
+- **Log**: which programs use which ports, in and out. Each line is a program and a port
+  in one direction (IN: someone connected to a port it listens on; OUT: it connected to a
+  remote port), with the latest remote address and how many connections were seen; `*`
+  marks lines with connections open now. ufw's own log lines (`[UFW BLOCK]` and so on)
+  are listed too, in and out. New connections and ufw events are also written to
+  `~/.local/state/ipdoit-for-cardputer-zero/traffic.log` (rotated at 512 KB).
+  Connections are sampled every 2 seconds while Ipdoit is open, so very short ones can be
+  missed; ufw lines come from the kernel log and are not missed.
 - **sudo password** asked on launch, kept in memory only.
 
 See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for scope, design decisions and planned
@@ -35,11 +43,12 @@ features.
 
 | Page | Keys |
 | --- | --- |
-| all main pages | `Left`/`Right` switch pages, `R` refresh, `Esc` quit |
+| all main pages | `Left`/`Right` or `1`-`5` switch pages, `R` refresh, `Esc` quit |
 | Status | `E` firewall on/off, `W` whitelist this network, `U` undo |
 | Rules | `Up`/`Down` select, `A`/`Enter` add with form, `T` type a rule, `D`/`Del` delete |
 | Ports | `Up`/`Down` select, `Enter` Blocked > LAN > Allowed, `U` undo |
 | Networks | `Up`/`Down` select, `Enter` toggle current network, `D` remove from whitelist |
+| Log | `Up`/`Down` select, `Enter` details (all remote addresses), `Tab` All > In > Out > UFW log, `L` ufw logging off > low > medium, `D`/`Del` clear the list |
 | Add rule | `Up`/`Down` field, `Tab`/`Shift`+`Tab` change choice (on a text field: next field), `1`-`5` preset, `Enter` check |
 | Confirm | `Enter` apply (twice when there is a warning), `Esc` cancel |
 
@@ -75,6 +84,8 @@ ipdoit-helper mynet-add allow tcp 8080 whitelisted dev server
 ipdoit-helper whitelist-add gw:aa:bb:cc:dd:ee:ff 192.168.1.0/24 Home
 ipdoit-helper sync
 ipdoit-helper undo
+ipdoit-helper logging medium
+ipdoit-helper watch 2        # stream traffic frames (what the Log page reads)
 ```
 
 ## Following network changes

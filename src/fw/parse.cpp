@@ -403,6 +403,14 @@ Status parse_status_verbose(const std::string& text) {
         if (starts_with(line, "Status:")) {
             st.active = trim(line.substr(7)) == "active";
         }
+        else if (starts_with(line, "Logging:")) {
+            // "Logging: on (low)" / "Logging: off"
+            const auto open = line.find('(');
+            const auto close = line.find(')');
+            st.logging = open != std::string::npos && close != std::string::npos && close > open
+                             ? line.substr(open + 1, close - open - 1)
+                             : trim(line.substr(8));
+        }
         else if (starts_with(line, "Default:")) {
             // "Default: deny (incoming), allow (outgoing), disabled (routed)"
             std::istringstream parts(line.substr(8));

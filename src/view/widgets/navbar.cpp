@@ -33,6 +33,8 @@ Hints hints_for(model::AppPage page) {
             return {{{"ENTER", "Toggle"}, {"U", "Undo"}, {nullptr, nullptr}}};
         case model::AppPage::Networks:
             return {{{"ENTER", "Toggle"}, {"D", "Remove"}, {nullptr, nullptr}}};
+        case model::AppPage::Log:
+            return {{{"TAB", "Filter"}, {"L", "UFW log"}, {"ENTER", "Details"}}};
         case model::AppPage::AddRule:
             return {{{"ESC", "Back"}, {"TAB", "Change"}, {"ENTER", "Check"}}};
         case model::AppPage::FreeForm:

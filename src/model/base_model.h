@@ -18,12 +18,13 @@ enum class AppPage {
     FreeForm = 6, // typed ufw rule
     Confirm  = 7, // command, dry-run, SSH warning
     Message  = 8, // errors and long results
+    Log      = 9, // traffic log: programs, ports, in/out, ufw log events
 };
 
 // Pages reachable with Left/Right, in order.
 constexpr AppPage kMainPages[] = {AppPage::Status, AppPage::Rules, AppPage::Ports,
-                                  AppPage::Networks};
-constexpr int kMainPageCount = 4;
+                                  AppPage::Networks, AppPage::Log};
+constexpr int kMainPageCount = 5;
 
 inline bool is_main_page(AppPage page) {
     for (const auto p : kMainPages) {

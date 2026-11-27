@@ -71,6 +71,7 @@ struct Status {
     std::string default_in = "deny";
     std::string default_out = "allow";
     std::string default_routed = "disabled";
+    std::string logging;   // ufw packet logging: off / low / medium / high / full, "" unknown
 };
 
 // Everything the app shows, read in one privileged helper call.

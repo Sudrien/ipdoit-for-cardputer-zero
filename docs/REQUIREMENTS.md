@@ -127,6 +127,33 @@ Keyboard-driven (46-key matrix).
 - Removing the package deletes the tagged My network rules, the dispatcher link and
   `/etc/ipdoit-for-cardputer-zero` (on purge).
 
+### 9. Traffic log (added after 0.2.9)
+- A **Log** page (fifth main page) lists which programs use which ports, in and out:
+  - from `ss -H -tunp` (as root, so every process is named), sampled every 2 seconds. A
+    connection is **IN** when its local port is one a socket listens on (same protocol),
+    otherwise **OUT**; the port shown is the local port for IN and the remote port for OUT.
+    TIME-WAIT, unconnected UDP and loopback-to-loopback connections are left out.
+  - one line per (direction, protocol, port, program): count of connections seen, how
+    many are open now, the latest remote address; Enter shows every remote address seen
+    (up to 32) and first/last seen times.
+  - ufw's own kernel log lines (`[UFW BLOCK]`, `[UFW ALLOW]`, `[UFW LIMIT BLOCK]`, ...)
+    from the journal (`journalctl -k`, followed by cursor), or `/var/log/ufw.log` when there
+    is no journal. Direction from `IN=`/`OUT=`; the port is `DPT=`. The last events from
+    before Ipdoit opened are shown but not written to the log file again.
+- **One sudo call**: `ipdoit-helper watch` keeps running and streams frames
+  (`@listen`, `@conns`, `@ufw`/`@ufwold`, `@end`); it exits when its stdout closes and is
+  restarted after 5 seconds if it stops. Polling with a sudo call per sample would fill the
+  auth log.
+- **Log file**: new connections and ufw events are appended to
+  `$XDG_STATE_HOME/ipdoit-for-cardputer-zero/traffic.log` (default
+  `~/.local/state/...`), one line each:
+  `2026-11-27T10:00:01 OUT tcp 443 curl 93.184.216.34`, ufw events as `UFW_BLOCK` in place
+  of the program. Rotated to `traffic.log.1` at 512 KB. Written by the app as the user.
+- Only while Ipdoit is open; no background service (see Packaging).
+- **ufw logging level**: `L` cycles off > low > medium through the Confirm page
+  (`ipdoit-helper logging <level>`). low logs blocked packets; medium also logs new allowed
+  connections. Free-form input still refuses `logging`.
+
 ## Design decisions
 
 1. **Deleting a My network rule**: the rules list shows each My network rule as one

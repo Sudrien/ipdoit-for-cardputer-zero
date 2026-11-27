@@ -23,6 +23,9 @@
 //                                          allows it (run by enable and on install)
 //   nm-hook-on | nm-hook-off               link / unlink the NetworkManager dispatcher hook
 //                                          (re-syncs My network rules on network changes)
+//   watch [seconds]                        stream traffic frames until stdout closes:
+//                                          sockets, connections and new [UFW ...] log lines
+//   logging <off|low|medium|high>          set ufw's packet logging level
 
 #include "logic.h"
 #include "parse.h"
@@ -39,6 +42,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <csignal>
 #include <sstream>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -53,6 +57,8 @@ namespace {
 const char* kUserRules = "/etc/ufw/user.rules";
 const char* kUserRules6 = "/etc/ufw/user6.rules";
 const char* kUfwDefaults = "/etc/default/ufw";
+const char* kUfwConf = "/etc/ufw/ufw.conf";
+const char* kUfwLog = "/var/log/ufw.log";
 const char* kEtcDir = "/etc/ipdoit-for-cardputer-zero";
 const char* kWhitelist = "/etc/ipdoit-for-cardputer-zero/whitelist.conf";
 const char* kTemplates = "/etc/ipdoit-for-cardputer-zero/mynet-rules.conf";
@@ -217,6 +223,113 @@ std::string defaults_line() {
            policy("DEFAULT_FORWARD_POLICY", "deny") + " (routed)";
 }
 
+// `ufw status verbose` omits logging while inactive; read LOGLEVEL from ufw.conf.
+std::string logging_line() {
+    const auto text = read_file(kUfwConf);
+    const auto pos = text.find("LOGLEVEL=");
+    if (pos == std::string::npos) return "Logging: on (low)";
+    auto v = text.substr(pos + 9, text.find('\n', pos) - pos - 9);
+    v.erase(std::remove(v.begin(), v.end(), '"'), v.end());
+    if (v == "off") return "Logging: off";
+    return "Logging: on (" + v + ")";
+}
+
+// ------------------------------------------------------------------ traffic watch
+
+// New "[UFW " kernel log lines. From the journal (tracked by cursor) when journalctl
+// works, else from /var/log/ufw.log (tracked by offset).
+class UfwLogReader {
+public:
+    // First call: the last few events (history). Later calls: only new ones.
+    std::string read(bool& history) {
+        history = first_;
+        first_ = false;
+        if (!no_journal_) {
+            std::vector<std::string> argv = {"journalctl", "-k", "--no-pager", "-q",
+                                             "-o", "short-iso", "--show-cursor"};
+            if (cursor_.empty()) {
+                argv.push_back("-n");
+                argv.push_back("300");
+            }
+            else {
+                argv.push_back("--after-cursor=" + cursor_);
+            }
+            std::string out;
+            if (run(argv, out) == 0) return keep_ufw(out, true);
+            if (cursor_.empty()) no_journal_ = true; // never worked: use the file
+            else cursor_.clear();
+            return {};
+        }
+        std::ifstream f(kUfwLog);
+        if (!f) return {};
+        f.seekg(0, std::ios::end);
+        const std::streamoff size = f.tellg();
+        if (offset_ < 0 || size < offset_) offset_ = size > 16384 ? size - 16384 : 0; // start / rotated
+        f.seekg(offset_);
+        std::ostringstream s;
+        s << f.rdbuf();
+        offset_ = size;
+        return keep_ufw(s.str(), false);
+    }
+
+private:
+    std::string keep_ufw(const std::string& text, bool journal) {
+        std::istringstream in(text);
+        std::string line;
+        std::vector<std::string> lines;
+        while (std::getline(in, line)) {
+            if (journal && line.rfind("-- cursor: ", 0) == 0) {
+                cursor_ = line.substr(11);
+                continue;
+            }
+            if (line.find("[UFW ") != std::string::npos) lines.push_back(line);
+        }
+        constexpr size_t kMax = 50; // per frame; the first frame is history
+        const size_t from = lines.size() > kMax ? lines.size() - kMax : 0;
+        std::string out;
+        for (size_t i = from; i < lines.size(); ++i) out += lines[i] + "\n";
+        return out;
+    }
+
+    bool first_ = true;
+    bool no_journal_ = false;
+    std::string cursor_;
+    std::streamoff offset_ = -1;
+};
+
+int cmd_watch(const std::vector<std::string>& a) {
+    int seconds = a.empty() ? 2 : std::atoi(a[0].c_str());
+    if (seconds < 1 || seconds > 60) seconds = 2;
+    std::signal(SIGPIPE, SIG_IGN); // a closed stdout ends the loop below instead
+    UfwLogReader ufw_log;
+    std::string out;
+    while (true) {
+        std::string frame = "@listen\n";
+        run({"ss", "-H", "-tulpn"}, out);
+        frame += out;
+        frame += "@conns\n";
+        run({"ss", "-H", "-tunp"}, out);
+        frame += out;
+        bool history = false;
+        const auto events = ufw_log.read(history);
+        frame += history ? "@ufwold\n" : "@ufw\n";
+        frame += events;
+        frame += "@end\n";
+        if (std::fputs(frame.c_str(), stdout) < 0 || std::fflush(stdout) != 0) return 0;
+        std::this_thread::sleep_for(std::chrono::seconds(seconds));
+    }
+}
+
+int cmd_logging(const std::vector<std::string>& a) {
+    static const char* const kLevels[] = {"off", "low", "medium", "high"};
+    if (a.size() != 1 ||
+        std::find(std::begin(kLevels), std::end(kLevels), a[0]) == std::end(kLevels)) {
+        std::fprintf(stderr, "usage: logging <off|low|medium|high>\n");
+        return 2;
+    }
+    return ufw_print({"logging", a[0]});
+}
+
 // ------------------------------------------------------------------ My network sync
 
 int sync_mynet() {
@@ -303,6 +416,9 @@ int cmd_state() {
     std::printf("@status\n%s", out.c_str());
     if (out.find("Default:") == std::string::npos) {
         std::printf("%s\n", defaults_line().c_str());
+    }
+    if (out.find("Logging:") == std::string::npos) {
+        std::printf("%s\n", logging_line().c_str());
     }
     std::printf("@rules4\n%s", tuples_only(read_file(kUserRules)).c_str());
     std::printf("@rules6\n%s", tuples_only(read_file(kUserRules6)).c_str());
@@ -622,6 +738,7 @@ int main(int argc, char** argv) {
     args.erase(args.begin());
 
     if (cmd == "state") return cmd_state();
+    if (cmd == "watch") return cmd_watch(args);
     if (cmd == "dry-run") {
         const auto err = validate_rule_args(args);
         if (!err.empty()) {
@@ -657,6 +774,7 @@ int main(int argc, char** argv) {
     if (cmd == "ssh-allow") return ssh_allow(true);
     if (cmd == "nm-hook-on") return cmd_nm_hook(true);
     if (cmd == "nm-hook-off") return cmd_nm_hook(false);
+    if (cmd == "logging") return cmd_logging(args);
     std::fprintf(stderr, "unknown command: %s\n", cmd.c_str());
     return 2;
 }

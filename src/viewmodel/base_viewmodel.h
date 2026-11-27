@@ -12,6 +12,7 @@
 #include "logic.h"
 #include "privilege.h"
 #include "service.h"
+#include "traffic_watch.h"
 
 #include "lvgl.h"
 
@@ -85,7 +86,7 @@ public:
 
     // Left/Right on main pages; Esc on sub-pages.
     void next_page(int delta);
-    void show_main_page(int index); // 0..3: Status, Rules, Ports, Networks
+    void show_main_page(int index); // 0..4: Status, Rules, Ports, Networks, Log
     void back();
 
     // ---- password ----
@@ -122,6 +123,20 @@ public:
     // Ports page: Blocked -> LAN -> Allowed, applied at once (Confirm only for SSH lockout)
     void toggle_selected_port();
     void refresh();
+
+    // ---- traffic log ----
+    enum class LogFilter { All, In, Out, Ufw, Count };
+    const std::vector<fw::TrafficEntry>& log_entries() const { return log_entries_; }
+    size_t log_total() const { return traffic_.entries.size(); }
+    int log_index() const { return log_index_; }
+    LogFilter log_filter() const { return log_filter_; }
+    static const char* log_filter_label(LogFilter f);
+    bool traffic_running() const { return traffic_.running; }
+    const std::string& traffic_error() const { return traffic_.error; }
+    void cycle_log_filter();
+    void clear_log();
+    void show_log_details();
+    void cycle_ufw_logging(); // off > low > medium > off, via Confirm
 
     // ---- add-rule form ----
     enum class FormField { Action, Direction, Port, Proto, Source, CustomSource, Comment, Count };
@@ -170,10 +185,18 @@ private:
     void show_message(const std::string& title, const std::string& text,
                       model::AppPage return_page);
     void publish_password_mask();
+    void start_traffic();
+    void rebuild_log();
 
     model::BaseModel model_;
     fw::Privilege privilege_;
     std::unique_ptr<fw::FirewallService> service_;
+    std::unique_ptr<fw::TrafficWatcher> watcher_;
+    uint32_t watcher_revision_ = 0;
+    fw::TrafficWatcher::Snapshot traffic_;
+    std::vector<fw::TrafficEntry> log_entries_;
+    int log_index_ = 0;
+    LogFilter log_filter_ = LogFilter::All;
     uint32_t service_revision_ = 0;
     uint32_t refresh_request_ = 0;
 

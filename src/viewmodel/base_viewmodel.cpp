@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <ctime>
 
 namespace viewmodel {
 namespace {
@@ -105,6 +106,7 @@ std::string cycle(const char* const (&list)[N], const std::string& cur, int delt
 
 BaseViewModel::BaseViewModel()
     : service_(std::make_unique<FirewallService>(privilege_)),
+      watcher_(std::make_unique<fw::TrafficWatcher>(privilege_, FirewallService::helper_path())),
       title_subject_(model_.app_title()),
       dark_mode_subject_(model_.dark_mode()),
       current_page_subject_(static_cast<int>(model_.current_page())),
@@ -120,6 +122,7 @@ BaseViewModel::~BaseViewModel() {
         auth_future_.wait();
     }
     wipe(password_input_);
+    watcher_.reset(); // stops the watch helper before privilege_ goes away
     service_.reset(); // joins the worker before privilege_ goes away
 }
 
@@ -140,8 +143,13 @@ void BaseViewModel::start() {
         default:
             show_page(AppPage::Status);
             refresh();
+            start_traffic();
             break;
     }
+}
+
+void BaseViewModel::start_traffic() {
+    watcher_->start();
 }
 
 void BaseViewModel::tick() {
@@ -153,10 +161,19 @@ void BaseViewModel::tick() {
             password_message_subject_.set(tr("Enter your sudo password"));
             show_page(AppPage::Status);
             refresh();
+            start_traffic();
         }
         else {
             password_message_subject_.set(tr("Wrong password, try again"));
         }
+    }
+
+    if (watcher_->revision() != watcher_revision_) {
+        traffic_ = watcher_->snapshot();
+        watcher_revision_ = traffic_.revision;
+        rebuild_log();
+        // only the Log page shows it; other pages need not redraw every frame
+        if (model_.current_page() == AppPage::Log) bump();
     }
 
     const auto snap = service_->snapshot();
@@ -304,7 +321,7 @@ void BaseViewModel::show_page(AppPage page) {
 // Title: "Ipdoit  Ports" on the main pages (the footer shows "<| / |> (3)"), just "Ipdoit"
 // elsewhere.
 void BaseViewModel::update_title(AppPage page) {
-    static const char* const kNames[] = {"Status", "Rules", "Ports", "Networks"};
+    static const char* const kNames[] = {"Status", "Rules", "Ports", "Networks", "Log"};
     std::string title = model_.app_title();
     for (int i = 0; i < model::kMainPageCount; ++i) {
         if (model::kMainPages[i] == page) title += std::string("  ") + tr(kNames[i]);
@@ -346,6 +363,7 @@ void BaseViewModel::back() {
         case AppPage::Rules:
         case AppPage::Ports:
         case AppPage::Networks:
+        case AppPage::Log:
             request_quit();
             break;
         case AppPage::AddRule:
@@ -434,6 +452,10 @@ void BaseViewModel::move_selection(int delta) {
     else if (model_.current_page() == AppPage::Networks) {
         const int n = static_cast<int>(network_entries_.size());
         networks_index_ = n ? std::clamp(networks_index_ + delta, 0, n - 1) : 0;
+    }
+    else if (model_.current_page() == AppPage::Log) {
+        const int n = static_cast<int>(log_entries_.size());
+        log_index_ = n ? std::clamp(log_index_ + delta, 0, n - 1) : 0;
     }
     bump();
 }
@@ -621,6 +643,110 @@ void BaseViewModel::toggle_selected_port() {
     pending_.request = service_->apply(pending_.helper_args);
     pending_.phase = PendingChange::Phase::Applying;
     bump();
+}
+
+// =========================================================== traffic log
+
+const char* BaseViewModel::log_filter_label(LogFilter f) {
+    switch (f) {
+        case LogFilter::In: return "In";
+        case LogFilter::Out: return "Out";
+        case LogFilter::Ufw: return "UFW log";
+        default: return "All";
+    }
+}
+
+void BaseViewModel::rebuild_log() {
+    // keep the selection on the same entry while the list reorders
+    std::string selected_key;
+    if (log_index_ >= 0 && log_index_ < static_cast<int>(log_entries_.size())) {
+        const auto& e = log_entries_[log_index_];
+        selected_key = std::string(e.in ? "i" : "o") + (e.ufw ? "u" + e.action : "s") + e.proto +
+                       std::to_string(e.port) + e.process;
+    }
+    log_entries_.clear();
+    for (const auto& e : traffic_.entries) {
+        switch (log_filter_) {
+            case LogFilter::In: if (!e.in || e.ufw) continue; break;
+            case LogFilter::Out: if (e.in || e.ufw) continue; break;
+            case LogFilter::Ufw: if (!e.ufw) continue; break;
+            default: break;
+        }
+        log_entries_.push_back(e);
+    }
+    int index = 0;
+    for (size_t i = 0; i < log_entries_.size() && !selected_key.empty(); ++i) {
+        const auto& e = log_entries_[i];
+        const auto key = std::string(e.in ? "i" : "o") + (e.ufw ? "u" + e.action : "s") +
+                         e.proto + std::to_string(e.port) + e.process;
+        if (key == selected_key) index = static_cast<int>(i);
+    }
+    log_index_ = index;
+}
+
+void BaseViewModel::cycle_log_filter() {
+    const int n = static_cast<int>(LogFilter::Count);
+    log_filter_ = static_cast<LogFilter>((static_cast<int>(log_filter_) + 1) % n);
+    log_index_ = 0;
+    rebuild_log();
+    log_index_ = 0;
+    bump();
+}
+
+void BaseViewModel::clear_log() {
+    watcher_->clear();
+    notice(tr("Log cleared (the log file is kept)"));
+}
+
+void BaseViewModel::show_log_details() {
+    if (log_index_ < 0 || log_index_ >= static_cast<int>(log_entries_.size())) return;
+    const auto& e = log_entries_[log_index_];
+    auto when = [](std::time_t t) {
+        char buf[16];
+        std::tm tm{};
+        localtime_r(&t, &tm);
+        std::strftime(buf, sizeof(buf), "%H:%M:%S", &tm);
+        return std::string(buf);
+    };
+    std::string text;
+    const std::string port = e.port ? std::to_string(e.port) : "-";
+    if (e.ufw) {
+        text += i18n::format("ufw %s, %s, %s port %s", e.action.c_str(),
+                             tr(e.in ? "incoming" : "outgoing"), e.proto.c_str(), port.c_str());
+    }
+    else {
+        text += i18n::format("%s, %s, %s port %s", e.process.c_str(),
+                             tr(e.in ? "incoming" : "outgoing"), e.proto.c_str(), port.c_str());
+        text += "\n" + i18n::format("Open now: %d", e.active);
+    }
+    text += "\n" + i18n::format("Seen: %d time(s), %s - %s", e.count, when(e.first).c_str(),
+                                when(e.last).c_str());
+    text += "\n" + std::string(tr(e.in ? "From:" : "To:"));
+    for (const auto& p : e.peers) text += "\n  " + p;
+    if (e.peers.size() >= fw::TrafficLog::kMaxPeers) text += "\n  ...";
+    text += "\n\n" + i18n::format("Log file: %s", fw::TrafficWatcher::log_path().c_str());
+    show_message(tr("Traffic"), text, AppPage::Log);
+}
+
+void BaseViewModel::cycle_ufw_logging() {
+    const auto& cur = state_.status.logging;
+    const char* next = cur == "off" || cur.empty() ? "low" : cur == "low" ? "medium" : "off";
+    PendingChange c;
+    c.return_page = AppPage::Log;
+    c.title = tr("UFW logging");
+    c.command = std::string("ufw logging ") + next;
+    c.helper_args = {"logging", next};
+    if (std::string(next) == "low") {
+        c.note = tr("Logs blocked packets (and rate-limited SSH) to the kernel log.");
+    }
+    else if (std::string(next) == "medium") {
+        c.note = tr("Also logs new allowed connections and invalid packets. Busy networks "
+                    "make a lot of log lines.");
+    }
+    else {
+        c.note = tr("No more ufw lines in the Log page. Program connections are still listed.");
+    }
+    open_confirm(std::move(c));
 }
 
 // =========================================================== add-rule form

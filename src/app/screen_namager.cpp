@@ -70,6 +70,9 @@ void ScreenManager::show_page(model::AppPage page) {
         case model::AppPage::Networks:
             next = std::make_unique<screen::NetworksScreen>(view_model_, assets_);
             break;
+        case model::AppPage::Log:
+            next = std::make_unique<screen::LogScreen>(view_model_, assets_);
+            break;
         case model::AppPage::AddRule:
             next = std::make_unique<screen::AddRuleScreen>(view_model_, assets_);
             break;

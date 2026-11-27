@@ -165,7 +165,7 @@ bool IpdoitScreen::handle_main_keys(uint32_t key) {
         vm.refresh();
         return true;
     }
-    if (key >= '1' && key <= '4') { // jump straight to a main page
+    if (key >= '1' && key <= '5') { // jump straight to a main page
         vm.show_main_page(static_cast<int>(key - '1'));
         return true;
     }
@@ -412,6 +412,83 @@ bool NetworksScreen::handle_key(uint32_t key) {
     }
     if (is_delete(key) || key == LV_KEY_ENTER) {
         vm.remove_selected_network(); // on the current network: whitelist toggle
+        return true;
+    }
+    return handle_main_keys(key);
+}
+
+// ============================================================ Log
+
+void LogScreen::build(lv_obj_t* column) {
+    header_ = make_label(column, 12);
+    list_ = make_list(column);
+    refresh();
+}
+
+void LogScreen::refresh() {
+    auto& vm = view_model();
+    const auto& level = vm.state().status.logging;
+    const std::string ufw = level.empty() ? "?" : level;
+    lv_label_set_text(header_,
+                      i18n::format("%s  %zu/%zu   ufw log: %s",
+                                   tr(BaseViewModel::log_filter_label(vm.log_filter())),
+                                   vm.log_entries().size(), vm.log_total(), ufw.c_str())
+                          .c_str());
+    set_tone(header_, vm.traffic_running() ? kToneMuted : kToneWarn);
+
+    std::vector<std::string> rows;
+    std::vector<int> tones;
+    for (const auto& e : vm.log_entries()) {
+        const std::string dir = e.in ? "IN " : "OUT";
+        const std::string port = e.port ? std::to_string(e.port) : "-";
+        const std::string who = e.ufw ? "[" + e.action + "]" : e.process;
+        std::string count = "x" + std::to_string(e.count);
+        if (e.active) count = "*" + count;
+        rows.push_back(dir + " " + e.proto + " " + port + "\t" + who + "\t" + e.last_peer + "\t" +
+                       count);
+        int tone = kToneNormal;
+        if (e.ufw) tone = e.action.find("BLOCK") != std::string::npos ? kToneBad : kToneWarn;
+        else if (!e.active) tone = kToneMuted;
+        tones.push_back(tone);
+    }
+    if (rows.empty()) {
+        if (!vm.traffic_running() && !vm.traffic_error().empty()) {
+            rows.push_back(vm.traffic_error());
+            tones.push_back(kToneBad);
+        }
+        else {
+            rows.push_back(tr(vm.traffic_running() ? "No traffic seen yet." : "Starting..."));
+            tones.push_back(kToneMuted);
+        }
+    }
+    fill_list(list_, rows, vm.log_entries().empty() ? -1 : vm.log_index(), tones,
+              {0, 92, 176, 270});
+}
+
+bool LogScreen::handle_key(uint32_t key) {
+    auto& vm = view_model();
+    if (is_up(key)) {
+        vm.move_selection(-1);
+        return true;
+    }
+    if (is_down(key)) {
+        vm.move_selection(1);
+        return true;
+    }
+    if (key == LV_KEY_ENTER || key == ' ') {
+        vm.show_log_details();
+        return true;
+    }
+    if (key == '\t' || key == LV_KEY_NEXT) {
+        vm.cycle_log_filter();
+        return true;
+    }
+    if (key == 'l' || key == 'L') {
+        vm.cycle_ufw_logging();
+        return true;
+    }
+    if (is_delete(key)) {
+        vm.clear_log();
         return true;
     }
     return handle_main_keys(key);

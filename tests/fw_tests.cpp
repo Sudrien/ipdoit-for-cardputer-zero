@@ -7,6 +7,7 @@
 #include "logic.h"
 #include "net.h"
 #include "parse.h"
+#include "traffic.h"
 
 #include <cstdio>
 #include <string>
@@ -353,6 +354,67 @@ void test_port_toggles() {
 
 } // namespace
 
+void test_traffic() {
+    const auto listening = parse_ss(
+        "tcp   LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:((\"sshd\",pid=500,fd=3))\n");
+    const auto conns = parse_connections(
+        "tcp   ESTAB  0      0      192.168.1.20:22      192.168.1.5:51000 users:((\"sshd\",pid=900,fd=4))\n"
+        "tcp   ESTAB  0      0      192.168.1.20:40000   93.184.216.34:443 users:((\"curl\",pid=901,fd=5))\n"
+        "tcp   ESTAB  0      0   [::ffff:192.168.1.20]:40002 [::ffff:1.1.1.1]:443 users:((\"curl\",pid=901,fd=6))\n"
+        "tcp   TIME-WAIT 0   0      192.168.1.20:40001   93.184.216.34:443\n"
+        "tcp   ESTAB  0      0          127.0.0.1:5000       127.0.0.1:41000 users:((\"x\",pid=1,fd=1))\n"
+        "udp   ESTAB  0      0      192.168.1.20:5353    224.0.0.251:5353  users:((\"avahi-daemon\",pid=2,fd=1))\n");
+    CHECK(conns.size() == 4);
+    CHECK(conns[0].process == "sshd" && conns[0].peer_addr == "192.168.1.5");
+    CHECK(conns[2].local_addr == "192.168.1.20" && conns[2].peer_addr == "1.1.1.1");
+    CHECK(is_incoming(conns[0], listening));
+    CHECK(!is_incoming(conns[1], listening));
+
+    TrafficLog log;
+    std::vector<std::string> lines;
+    log.add_snapshot(listening, conns, 1000, &lines);
+    CHECK(lines.size() == 4);
+    auto entries = log.entries();
+    CHECK(entries.size() == 3); // sshd in 22, curl out 443 (x2), avahi out 5353
+    int curl = -1;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].process == "curl") curl = static_cast<int>(i);
+    }
+    CHECK(curl >= 0 && !entries[curl].in && entries[curl].port == 443 && entries[curl].count == 2 &&
+          entries[curl].active == 2 && entries[curl].peers.size() == 2);
+    // same snapshot again: nothing new
+    lines.clear();
+    log.add_snapshot(listening, conns, 1002, &lines);
+    CHECK(lines.empty());
+    // connections closed: entries stay, inactive
+    log.add_snapshot(listening, {}, 1004, &lines);
+    entries = log.entries();
+    CHECK(entries.size() == 3 && entries[0].active == 0);
+
+    const auto events = parse_ufw_log(
+        "2026-11-27T10:00:01+0000 cardputer kernel: [UFW BLOCK] IN=wlan0 OUT= MAC=aa:bb SRC=192.168.1.9 DST=192.168.1.20 LEN=60 TOS=0x00 PROTO=TCP SPT=50123 DPT=8080 WINDOW=64240 SYN URGP=0\n"
+        "Nov 27 10:00:02 cardputer kernel: [ 12.3] [UFW LIMIT BLOCK] IN=wlan0 OUT= SRC=192.168.1.9 DST=192.168.1.20 PROTO=TCP SPT=50124 DPT=22\n"
+        "Nov 27 10:00:03 cardputer kernel: [UFW BLOCK] IN= OUT=wlan0 SRC=192.168.1.20 DST=8.8.8.8 PROTO=UDP SPT=40000 DPT=53\n"
+        "Nov 27 10:00:04 cardputer kernel: [UFW BLOCK] IN=wlan0 OUT= SRC=192.168.1.9 DST=192.168.1.20 PROTO=ICMP TYPE=8\n"
+        "unrelated line\n");
+    CHECK(events.size() == 4);
+    CHECK(events[0].in && events[0].action == "BLOCK" && events[0].proto == "tcp" &&
+          events[0].dport == 8080 && events[0].src == "192.168.1.9" &&
+          events[0].time == "2026-11-27T10:00:01+0000");
+    CHECK(events[1].action == "LIMIT BLOCK" && events[1].time == "Nov 27 10:00:02");
+    CHECK(!events[2].in && events[2].iface == "wlan0" && events[2].dst == "8.8.8.8" &&
+          events[2].dport == 53);
+    CHECK(events[3].proto == "icmp" && events[3].dport == 0);
+    lines.clear();
+    log.add_ufw(events, 1010, &lines);
+    CHECK(lines.size() == 4);
+    CHECK(lines[2].find(" OUT udp 53 UFW_BLOCK 8.8.8.8") != std::string::npos);
+    CHECK(log.entries().size() == 7);
+
+    CHECK(parse_status_verbose("Status: active\nLogging: on (medium)\n").logging == "medium");
+    CHECK(parse_status_verbose("Status: inactive\nLogging: off\n").logging == "off");
+}
+
 int main() {
     test_cidr();
     test_tuples();
@@ -366,6 +428,7 @@ int main() {
     test_freeform_and_form();
     test_ssh_guard();
     test_port_toggles();
+    test_traffic();
     {
         CHECK(parse_state("@status\nStatus: inactive\n").nm_hook == -1);
         CHECK(parse_state("@status\nStatus: inactive\n@nmhook\n0\n").nm_hook == 0);
