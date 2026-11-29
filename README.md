@@ -163,6 +163,10 @@ backups.
 | **Rules**: ufw rules in match order | **Ports**: Enter cycles Blocked, LAN, Allowed |
 | <img src="./screenshot/ipdoit-networks.png" alt="Networks page" width="320" /> | <img src="./screenshot/ipdoit-form.png" alt="Add rule form" width="320" /> |
 | **Networks**: current network and whitelist | **Add rule**: Tab changes values, 1-5 presets |
+| <img src="./screenshot/ipdoit-log.png" alt="Log page" width="320" /> | <img src="./screenshot/ipdoit-log-details.png" alt="Log details" width="320" /> |
+| **Log**: programs, ports, in and out; yellow has no package | **Log details**: executable, package, remote addresses |
+| <img src="./screenshot/ipdoit-log-nopackage.png" alt="Log, No package filter" width="320" /> | <img src="./screenshot/ipdoit-log-ufw.png" alt="Log, UFW log filter" width="320" /> |
+| **No package** filter: programs no dpkg package owns | **UFW log** filter: blocked connections from the kernel log |
 
 The page screenshots come from the desktop simulator.
 `screenshot/ipdoit-launcher-mockup.png` is a mockup, not a capture: it places the Ipdoit
