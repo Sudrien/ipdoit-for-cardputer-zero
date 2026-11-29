@@ -99,6 +99,8 @@ void IpdoitScreen::set_muted(lv_obj_t* label) {
     set_tone(label, kToneMuted);
 }
 
+constexpr int32_t kListRowHeight = 17;
+
 lv_obj_t* IpdoitScreen::make_list(lv_obj_t* parent) {
     auto* list = lv_obj_create(parent);
     lv_obj_remove_style_all(list);
@@ -113,11 +115,21 @@ lv_obj_t* IpdoitScreen::make_list(lv_obj_t* parent) {
 void IpdoitScreen::fill_list(lv_obj_t* list, const std::vector<std::string>& rows, int selected,
                              const std::vector<int>& tones, const std::vector<int>& columns) {
     lv_obj_clean(list);
+    // Show whole rows only: the list fills what is left of the page, which is
+    // not a multiple of the row height, so snap it down once.
+    if (lv_obj_get_style_flex_grow(list, LV_PART_MAIN) != 0) {
+        lv_obj_update_layout(list);
+        const int32_t h = lv_obj_get_height(list);
+        if (h >= kListRowHeight) {
+            lv_obj_set_flex_grow(list, 0);
+            lv_obj_set_height(list, h / kListRowHeight * kListRowHeight);
+        }
+    }
     const auto p = view::palette(view_model().is_dark_mode());
     lv_obj_t* selected_row = nullptr;
     for (size_t i = 0; i < rows.size(); ++i) {
         auto* row = style::box(list);
-        lv_obj_set_size(row, LV_PCT(100), 17);
+        lv_obj_set_size(row, LV_PCT(100), kListRowHeight);
         lv_obj_set_style_radius(row, 6, 0);
         lv_obj_set_style_pad_hor(row, 4, 0);
         if (static_cast<int>(i) == selected) {
