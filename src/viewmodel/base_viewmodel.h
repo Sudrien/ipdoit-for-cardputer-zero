@@ -76,6 +76,7 @@ public:
     lv_subject_t* quit_requested_subject();
     lv_subject_t* revision_subject();  // bumps whenever anything shown may have changed
     lv_subject_t* notice_subject();    // short success messages for a toast
+    lv_subject_t* syncing_subject();   // true while the helper is reading or changing ufw (header SYNC)
 
     bool is_dark_mode() const;
     void set_dark_mode(bool enabled);
@@ -234,6 +235,7 @@ private:
     reactive::IntSubject current_page_subject_;
     reactive::BoolSubject quit_requested_subject_;
     reactive::IntSubject revision_subject_;
+    reactive::BoolSubject syncing_subject_;
     reactive::StringSubject<192> notice_subject_;
     reactive::StringSubject<64> password_mask_subject_;
     reactive::StringSubject<96> password_message_subject_;

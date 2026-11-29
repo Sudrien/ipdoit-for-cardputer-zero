@@ -118,11 +118,14 @@ void IpdoitScreen::fill_list(lv_obj_t* list, const std::vector<std::string>& row
     for (size_t i = 0; i < rows.size(); ++i) {
         auto* row = style::box(list);
         lv_obj_set_size(row, LV_PCT(100), 17);
-        lv_obj_set_style_radius(row, 3, 0);
+        lv_obj_set_style_radius(row, 6, 0);
         lv_obj_set_style_pad_hor(row, 4, 0);
         if (static_cast<int>(i) == selected) {
-            lv_obj_set_style_bg_color(row, p.primary, 0);
-            lv_obj_set_style_bg_opa(row, LV_OPA_20, 0);
+            // A grouped card outlined in system blue, as in the Store's settings.
+            lv_obj_set_style_bg_color(row, p.button, 0);
+            lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(row, 1, 0);
+            lv_obj_set_style_border_color(row, p.primary, 0);
             selected_row = row;
         }
         // split into columns

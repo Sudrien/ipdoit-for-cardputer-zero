@@ -112,6 +112,7 @@ BaseViewModel::BaseViewModel()
       current_page_subject_(static_cast<int>(model_.current_page())),
       quit_requested_subject_(false),
       revision_subject_(0),
+      syncing_subject_(false),
       notice_subject_(""),
       password_mask_subject_(""),
       password_message_subject_(tr("Enter your sudo password")),
@@ -153,6 +154,9 @@ void BaseViewModel::start_traffic() {
 }
 
 void BaseViewModel::tick() {
+    // The Store shows SYNC while it talks to the registry; here it is the
+    // privileged helper reading or applying the ufw rules.
+    syncing_subject_.set(service_ && service_->busy());
     if (auth_future_.valid() &&
         auth_future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const bool ok = auth_future_.get();
@@ -288,6 +292,7 @@ lv_subject_t* BaseViewModel::dark_mode_subject() { return dark_mode_subject_.nat
 lv_subject_t* BaseViewModel::current_page_subject() { return current_page_subject_.native(); }
 lv_subject_t* BaseViewModel::quit_requested_subject() { return quit_requested_subject_.native(); }
 lv_subject_t* BaseViewModel::revision_subject() { return revision_subject_.native(); }
+lv_subject_t* BaseViewModel::syncing_subject() { return syncing_subject_.native(); }
 lv_subject_t* BaseViewModel::notice_subject() { return notice_subject_.native(); }
 
 bool BaseViewModel::is_dark_mode() const { return model_.dark_mode(); }

@@ -12,8 +12,8 @@ namespace view {
 
 constexpr int kScreenWidth    = 320;
 constexpr int kScreenHeight   = 170;
-constexpr int kTitleBarHeight = 30;
-constexpr int kNavBarHeight   = 30;
+constexpr int kTitleBarHeight = 20; // the launcher's standard top bar (cp0_lvgl)
+constexpr int kNavBarHeight   = 20; // key hints, as in the Store
 
 struct ThemePalette {
     lv_color_t background;
@@ -28,6 +28,7 @@ struct ThemePalette {
     lv_color_t success;
     lv_color_t warning;
     lv_color_t error;
+    lv_color_t keycap;
 };
 
 ThemePalette palette(bool dark_mode);

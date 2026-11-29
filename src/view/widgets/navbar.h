@@ -17,7 +17,8 @@ class AssetManager;
 
 namespace view::widgets {
 
-// Bottom bar with the key hints for the current page, e.g. "ESC Back   ENTER Install".
+// Bottom row with the key hints for the current page, drawn like the Store's
+// keycap hints: [esc] Back   [enter] Install.
 class NavBar : public BaseWidgets {
 public:
     NavBar(lv_obj_t* parent, viewmodel::BaseViewModel& view_model, app::AssetManager& assets);
@@ -34,10 +35,12 @@ private:
 
     lv_obj_t* page_nav_{nullptr};    // "<| / |> (n)" on the main pages
     lv_obj_t* page_number_{nullptr};
+    lv_obj_t* slash_{nullptr};
 
     viewmodel::BaseViewModel& view_model_;
     app::AssetManager& assets_;
     std::array<lv_obj_t*, kMaxHints> items_{};
+    std::array<lv_obj_t*, kMaxHints> caps_{};
     std::array<lv_obj_t*, kMaxHints> key_labels_{};
     std::array<lv_obj_t*, kMaxHints> action_labels_{};
 };

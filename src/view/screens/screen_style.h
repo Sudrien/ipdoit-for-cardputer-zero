@@ -48,7 +48,7 @@ inline lv_obj_t* label(lv_obj_t* parent, lv_subject_t* dark_mode, const lv_font_
 struct Accent {
     lv_obj_t* obj;
     enum class Part { Text, Bg, Indicator, Border } part;
-    enum class Tone { Primary, Muted, Border, Error, Warning } tone;
+    enum class Tone { Primary, Muted, Border, Error, Warning, Card } tone;
 };
 
 inline lv_color_t tone_color(const view::ThemePalette& p, Accent::Tone tone) {
@@ -63,6 +63,8 @@ inline lv_color_t tone_color(const view::ThemePalette& p, Accent::Tone tone) {
             return p.error;
         case Accent::Tone::Warning:
             return p.warning;
+        case Accent::Tone::Card:
+            return p.button;
     }
     return p.text;
 }
