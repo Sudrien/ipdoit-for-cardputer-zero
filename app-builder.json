@@ -1,7 +1,7 @@
 {
   "app_name": "Ipdoit",
   "package_name": "ipdoit-for-cardputer-zero",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "UFW firewall manager for CardputerZero",
 
   "store": {
