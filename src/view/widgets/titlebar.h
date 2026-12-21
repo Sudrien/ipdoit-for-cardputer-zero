@@ -26,6 +26,9 @@ public:
     void build() override;
 
 private:
+    void refresh_arrows();
+    void fit_title();
+    static void arrows_cb(lv_observer_t* observer, lv_subject_t* subject);
     void refresh_time();
     void refresh_device_status();
     void refresh_sync(uint32_t now);
@@ -34,6 +37,8 @@ private:
 
     viewmodel::BaseViewModel& view_model_;
     app::AssetManager& assets_;
+    lv_obj_t* title_label_{nullptr};
+    lv_obj_t* arrows_label_{nullptr};
     lv_obj_t* sync_label_{nullptr};
     lv_obj_t* network_{nullptr};
     lv_obj_t* ethernet_image_{nullptr};

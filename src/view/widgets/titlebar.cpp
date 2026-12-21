@@ -10,18 +10,22 @@
 #include <array>
 #include <cstdio>
 #include <ctime>
+#include <string>
 
 #include "asset_manager.h"
 #include "bindings.h"
 #include "device_status.h"
 #include "status_bar_assets.h"
 #include "theme.h"
+#include "ui_const.h"
 
 namespace view::widgets {
 namespace {
 
 // Values from cp0_lvgl's UIAppTopBar and the Store's SYNC component.
 constexpr uint32_t kTitleColor      = 0xCCAA00;
+constexpr uint32_t kArrowColor      = 0xFF3333; // the red they are printed in, as Errant Moving Map's
+constexpr int32_t kArrowGap         = 6;
 constexpr uint32_t kSyncColor       = 0x33CC33;
 constexpr uint32_t kWifiOnColor     = 0x33CC33;
 constexpr uint32_t kWifiOffColor    = 0x4D4D4D;
@@ -59,6 +63,29 @@ void set_visible(lv_obj_t* obj, bool visible) {
     }
 }
 
+// The arrows that work on this page without Fn: F X Z C are up, down, left and
+// right where these show. Left and right are the page before and after. Where
+// letters are typed none do.
+std::string arrows_for(viewmodel::BaseViewModel& vm) {
+    const std::string up_down = std::string(ICON_CARET_UP) + ICON_CARET_DOWN;
+    switch (vm.current_page()) {
+        case model::AppPage::Status:
+            return std::string(ICON_CARET_LEFT) + ICON_CARET_RIGHT;
+        case model::AppPage::Rules:
+        case model::AppPage::Ports:
+        case model::AppPage::Networks:
+        case model::AppPage::Log:
+            return ICON_CARET_LEFT + up_down + ICON_CARET_RIGHT;
+        case model::AppPage::AddRule:
+            return vm.form_field_editable(vm.form_field()) ? std::string() : up_down;
+        case model::AppPage::Confirm:
+        case model::AppPage::Message:
+            return up_down;
+        default:
+            return {};
+    }
+}
+
 } // namespace
 
 TitleBar::TitleBar(lv_obj_t* parent, viewmodel::BaseViewModel& view_model, app::AssetManager& assets)
@@ -91,13 +118,23 @@ void TitleBar::build() {
 
     auto* title_box = plain_box(core_obj_, 0, 16);
     lv_obj_set_flex_grow(title_box, 1);
+    lv_obj_set_flex_flow(title_box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(title_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(title_box, kArrowGap, 0);
     auto* title = lv_label_create(title_box);
-    lv_obj_set_size(title, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_height(title, LV_PCT(100));
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     const lv_font_t* title_font = assets_.load_standard_font(14, app::StandardFontWeight::Regular);
     lv_obj_set_style_text_font(title, title_font ? title_font : &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(kTitleColor), 0);
     lv_label_bind_text(title, view_model_.title_subject(), nullptr);
+    title_label_ = title;
+
+    arrows_label_ = lv_label_create(title_box);
+    if (const lv_font_t* arrow_font = assets_.load_font("Phosphor-Fill.ttf", 12)) {
+        lv_obj_set_style_text_font(arrows_label_, arrow_font, 0);
+    }
+    lv_obj_set_style_text_color(arrows_label_, lv_color_hex(kArrowColor), 0);
 
     auto* sync_box = plain_box(core_obj_, 24, 12);
     sync_label_ = lv_label_create(sync_box);
@@ -132,8 +169,40 @@ void TitleBar::build() {
     refresh_time();
     refresh_device_status();
     refresh_sync(lv_tick_get());
+    reactive::observe_obj(core_obj_, view_model_.current_page_subject(), arrows_cb, this);
+    reactive::observe_obj(core_obj_, view_model_.revision_subject(), arrows_cb, this);
+    refresh_arrows();
     refresh_timer_ = lv_timer_create(refresh_timer_cb, 1000, this);
     sync_timer_ = lv_timer_create(sync_timer_cb, kSyncFrameMs, this);
+}
+
+void TitleBar::refresh_arrows() {
+    const auto arrows = arrows_for(view_model_);
+    if (arrows != lv_label_get_text(arrows_label_)) {
+        lv_label_set_text(arrows_label_, arrows.c_str());
+    }
+    set_visible(arrows_label_, !arrows.empty());
+    fit_title();
+}
+
+// The title gives way to the arrows and the status, not the other way round.
+void TitleBar::fit_title() {
+    lv_obj_update_layout(core_obj_);
+    const bool arrows = !lv_obj_has_flag(arrows_label_, LV_OBJ_FLAG_HIDDEN);
+    const int32_t room = lv_obj_get_content_width(lv_obj_get_parent(title_label_)) -
+                         (arrows ? lv_obj_get_width(arrows_label_) + kArrowGap : 0);
+    lv_point_t size;
+    lv_text_get_size(&size, lv_subject_get_string(view_model_.title_subject()),
+                     lv_obj_get_style_text_font(title_label_, LV_PART_MAIN), 0, 0, LV_COORD_MAX,
+                     LV_TEXT_FLAG_NONE);
+    lv_obj_set_width(title_label_, std::clamp<int32_t>(size.x, 0, std::max<int32_t>(room, 0)));
+}
+
+void TitleBar::arrows_cb(lv_observer_t* observer, lv_subject_t*) {
+    auto* title_bar = static_cast<TitleBar*>(lv_observer_get_user_data(observer));
+    if (title_bar) {
+        title_bar->refresh_arrows();
+    }
 }
 
 void TitleBar::refresh_time() {
@@ -193,6 +262,7 @@ void TitleBar::refresh_timer_cb(lv_timer_t* timer) {
         return;
     }
     title_bar->refresh_time();
+    title_bar->fit_title(); // the status beside it comes and goes
     if (++title_bar->refresh_tick_ >= kDeviceRefreshTicks) {
         title_bar->refresh_tick_ = 0;
         title_bar->refresh_device_status();

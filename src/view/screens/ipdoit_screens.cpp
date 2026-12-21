@@ -588,7 +588,7 @@ bool AddRuleScreen::handle_key(uint32_t key) {
         if (is_up(key)) { vm.form_move(-1); return true; }
         if (is_down(key)) { vm.form_move(1); return true; }
         if (key >= '1' && key <= '5') { vm.form_apply_preset(static_cast<int>(key - '1')); return true; }
-        return true;
+        return false; // 6 to 8 are the bar's
     }
     if (key >= 32 && key <= 126) {
         vm.form_type(static_cast<char>(key));
@@ -724,7 +724,7 @@ bool ConfirmScreen::handle_key(uint32_t key) {
         lv_obj_scroll_by_bounded(scroller_, 0, -30, LV_ANIM_OFF);
         return true;
     }
-    return true;
+    return false;
 }
 
 // ============================================================ Message
@@ -759,7 +759,7 @@ bool MessageScreen::handle_key(uint32_t key) {
         lv_obj_scroll_by_bounded(scroller_, 0, -30, LV_ANIM_OFF);
         return true;
     }
-    return true;
+    return false;
 }
 
 } // namespace screen

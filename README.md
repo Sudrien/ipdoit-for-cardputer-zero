@@ -57,6 +57,23 @@ features.
 | Add rule | `Up`/`Down` field, `Tab`/`Shift`+`Tab` change choice (on a text field: next field), `1`-`5` preset, `Enter` check |
 | Confirm | `Enter` apply (twice when there is a warning), `Esc` cancel |
 
+The bottom row has a word over each of the keys `6` to `8` that does something on the page;
+each does what a key above does. (`1` to `5` are the pages.)
+
+| | `6` | `7` | `8` |
+| --- | --- | --- | --- |
+| Status | on/off | whitelist | undo |
+| Rules | delete | type | add |
+| Ports | | undo | toggle |
+| Networks | | | toggle |
+| Log | ufw log | filter | details |
+| Add rule, on a choice | | change | check |
+| Confirm | | | apply |
+| Message | | | back |
+
+The red arrows after the title are those that work without `Fn`, printed on `F` `X` `Z` `C`:
+left and right are the other pages.
+
 Hold `Esc` for 3 s to quit, from any page, typing or help included. Half a second in, a card
 says so; let go before the 3 s, nothing happens. `Fn`+`H` shows help for
 the current page.

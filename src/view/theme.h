@@ -13,7 +13,7 @@ namespace view {
 constexpr int kScreenWidth    = 320;
 constexpr int kScreenHeight   = 170;
 constexpr int kTitleBarHeight = 20; // the launcher's standard top bar (cp0_lvgl)
-constexpr int kNavBarHeight   = 20; // key hints, as in the Store
+constexpr int kNavBarHeight   = 20; // the words over keys 4 to 8
 
 struct ThemePalette {
     lv_color_t background;
