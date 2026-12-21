@@ -58,6 +58,7 @@ features.
 | Confirm | `Enter` apply (twice when there is a warning), `Esc` cancel |
 
 `Fn`+`H` shows help for the current page. Hold `Esc` to quit.
+`Fn`+`U` and `Fn`+`I` make the screen dimmer and brighter, on every page.
 
 ## How it works
 

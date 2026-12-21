@@ -518,6 +518,10 @@ if(IPDOIT_BUILD_TESTS)
     add_executable(i18n_tests tests/i18n_tests.cpp)
     target_link_libraries(i18n_tests PRIVATE ${PROJECT_NAME}_i18n)
     add_test(NAME i18n_tests COMMAND i18n_tests)
+    # The brightness keys' steps, on plain files.
+    add_executable(backlight_tests tests/backlight_tests.cpp src/platform/backlight.cpp)
+    target_include_directories(backlight_tests PRIVATE src/platform)
+    add_test(NAME backlight_tests COMMAND backlight_tests "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
 # ====================================================
