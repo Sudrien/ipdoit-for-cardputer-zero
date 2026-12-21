@@ -196,7 +196,7 @@
 {"Keyboard help", "键盘帮助", "キーボードヘルプ"},
 {"HELP / ESC  Close   PRSC  Screenshot", "HELP / ESC  关闭   PRSC  截图",
  "HELP / ESC  閉じる   PRSC  スクリーンショット"},
-{"PASSWORD", "密码", "パスワード"},
+// PASSWORD: the password page's, above
 {"STATUS", "状态", "ステータス"},
 {"RULES", "规则", "ルール"},
 {"PORTS", "端口", "ポート"},
