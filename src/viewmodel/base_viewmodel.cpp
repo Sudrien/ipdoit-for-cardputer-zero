@@ -359,6 +359,22 @@ void BaseViewModel::next_page(int delta) {
     show_page(model::kMainPages[i]);
 }
 
+bool BaseViewModel::back_quits() const {
+    switch (model_.current_page()) {
+        case AppPage::Password:
+        case AppPage::Status:
+        case AppPage::Rules:
+        case AppPage::Ports:
+        case AppPage::Networks:
+        case AppPage::Log:
+            return true;
+        case AppPage::Message:
+            return privilege_.mode() == fw::Privilege::Mode::Unavailable;
+        default:
+            return false;
+    }
+}
+
 void BaseViewModel::back() {
     switch (model_.current_page()) {
         case AppPage::Password:

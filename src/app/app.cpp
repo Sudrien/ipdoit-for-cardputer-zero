@@ -9,6 +9,7 @@
 #include "application_config.h"
 #include "asset_manager.h"
 #include "backlight.h"
+#include "exit_card.h"
 #include "help_popup.h"
 #include "i18n.h"
 #include "logger.h"
@@ -124,9 +125,11 @@ public:
     ShortcutController(viewmodel::BaseViewModel& view_model, AssetManager& assets)
         : view_model_(view_model),
           toast_(std::make_unique<view::widgets::Toast>(lv_layer_top(), view_model, assets)),
-          help_popup_(std::make_unique<view::widgets::HelpPopup>(lv_layer_top(), view_model, assets)) {
+          help_popup_(std::make_unique<view::widgets::HelpPopup>(lv_layer_top(), view_model, assets)),
+          exit_card_(std::make_unique<view::widgets::ExitCard>(lv_layer_top(), assets, [] { return std::string(i18n::tr("Hold ESC for 3s to exit.")); })) {
         toast_->build();
         help_popup_->build();
+        exit_card_->build();
         // Success notices from the view model ("Add rule: done", "Busy", ...)
         notice_observer_ = lv_subject_add_observer(view_model_.notice_subject(), notice_cb, this);
         platform::set_global_key_listener(global_key_listener, this);
@@ -143,6 +146,18 @@ public:
 
 private:
     bool handle_key(uint32_t key, bool long_pressed) {
+        // ESC is the card's, on every page: held 3 s it exits, and a tap is
+        // escape()'s when it is let go.
+        if (key == LV_KEY_ESC && long_pressed) {
+            if (exit_card_->holding()) {
+                view_model_.request_quit();
+            }
+            return true;
+        }
+        if (!long_pressed && key != platform::kKeyPrintScreen && exit_card_->press(key)) {
+            return true;
+        }
+
         if (key == platform::kKeyPrintScreen) {
             if (!long_pressed) {
                 const auto result = platform::screenshot::capture_active_screen();
@@ -197,21 +212,30 @@ private:
         }
 
         if (help_popup_->visible()) {
-            if (key == LV_KEY_ESC && !long_pressed) {
-                help_popup_->hide();
-            }
             return true;
         }
 
-        // Short ESC goes to the screen (back / cancel). Holding ESC quits from anywhere.
-        if (key == LV_KEY_ESC && long_pressed) {
-            view_model_.request_quit();
-            return true;
-        }
         return false;
     }
 
-    void handle_release(uint32_t) {}
+    // ESC tapped: out of help, or the screen's to act on (back / cancel).
+    void escape() {
+        if (help_popup_->visible()) {
+            help_popup_->hide();
+        }
+        else if (view_model_.back_quits()) {
+            exit_card_->tell(); // nowhere else to go
+        }
+        else {
+            platform::press_key(LV_KEY_ESC);
+        }
+    }
+
+    void handle_release(uint32_t key) {
+        if (key == LV_KEY_ESC && exit_card_->release()) {
+            escape();
+        }
+    }
 
     static void notice_cb(lv_observer_t* observer, lv_subject_t* subject) {
         auto* self = static_cast<ShortcutController*>(lv_observer_get_user_data(observer));
@@ -240,6 +264,7 @@ private:
     std::unique_ptr<view::widgets::Toast> toast_;
     lv_observer_t* notice_observer_{nullptr};
     std::unique_ptr<view::widgets::HelpPopup> help_popup_;
+    std::unique_ptr<view::widgets::ExitCard> exit_card_;
 };
 
 #if !USE_DESKTOP

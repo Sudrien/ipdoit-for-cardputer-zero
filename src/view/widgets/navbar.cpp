@@ -24,7 +24,7 @@ using Hints = std::array<Hint, 3>;
 Hints hints_for(model::AppPage page) {
     switch (page) {
         case model::AppPage::Password:
-            return {{{"esc", "Quit"}, {"enter", "Unlock"}, {nullptr, nullptr}}};
+            return {{{"esc 3s", "Quit"}, {"enter", "Unlock"}, {nullptr, nullptr}}};
         case model::AppPage::Status:
             return {{{"e", "On/Off"}, {"w", "Whitelist"}, {"u", "Undo"}}};
         case model::AppPage::Rules:

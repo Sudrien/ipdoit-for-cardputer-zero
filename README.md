@@ -57,7 +57,9 @@ features.
 | Add rule | `Up`/`Down` field, `Tab`/`Shift`+`Tab` change choice (on a text field: next field), `1`-`5` preset, `Enter` check |
 | Confirm | `Enter` apply (twice when there is a warning), `Esc` cancel |
 
-`Fn`+`H` shows help for the current page. Hold `Esc` to quit.
+Hold `Esc` for 3 s to quit, from any page, typing or help included. Half a second in, a card
+says so; let go before the 3 s, nothing happens. `Fn`+`H` shows help for
+the current page.
 `Fn`+`U` and `Fn`+`I` make the screen dimmer and brighter, on every page.
 
 ## How it works

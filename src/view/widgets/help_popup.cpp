@@ -32,7 +32,7 @@ PageHelp help_for(model::AppPage page) {
     switch (page) {
         case model::AppPage::Password:
             return {"PASSWORD", {{{"type", "sudo password"}, {"ENTER", "Unlock"},
-                                  {"ESC", "Quit"}}}, 3};
+                                  {"HOLD ESC 3s", "Quit"}}}, 3};
         case model::AppPage::Status:
             return {"STATUS", {{{"E", "Firewall on/off"}, {"W", "Whitelist this network"},
                                 {"U", "Undo last rule change"}, {"< > or 1-5", "Other pages"},

@@ -83,6 +83,8 @@ public:
     void toggle_dark_mode();
     model::AppPage current_page() const;
     void request_quit();
+    // Whether back() would quit: there is no page to go back to.
+    bool back_quits() const;
     bool busy() const;
 
     // Left/Right on main pages; Esc on sub-pages.

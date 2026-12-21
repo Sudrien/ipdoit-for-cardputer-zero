@@ -229,6 +229,8 @@
 
 // ---- Nav bar and shared short actions
 {"Quit", "退出", "終了"},
+{"HOLD ESC 3s", "按住 ESC 3 秒", "ESC 3 秒長押し"},
+{"Hold ESC for 3s to exit.", "按住 Esc 3 秒退出", "Esc を 3 秒長押しで終了"},
 {"Unlock", "解锁", "解除"},
 {"On/Off", "开/关", "切替"},
 {"Whitelist", "白名单", "登録"},

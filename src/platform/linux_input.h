@@ -35,6 +35,8 @@ void clear_global_key_listener(GlobalKeyListener listener, void* user_data);
 using ScreenKeyListener = bool (*)(uint32_t key, void* user_data);
 void set_screen_key_listener(ScreenKeyListener listener, void* user_data);
 void clear_screen_key_listener(ScreenKeyListener listener, void* user_data);
+// A key straight to the screen, then the nav bar, past the global listener.
+void press_key(uint32_t key);
 const char* describe_key(uint32_t key);
 
 } // namespace platform

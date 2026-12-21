@@ -38,7 +38,7 @@ void* global_key_listener_user_data = nullptr;
 ScreenKeyListener screen_key_listener = nullptr;
 void* screen_key_listener_user_data = nullptr;
 
-constexpr uint32_t kLongPressMs = 700;
+constexpr uint32_t kLongPressMs = 3000; // hold ESC to exit
 
 #if !USE_DESKTOP
 struct EvdevKeypad {
@@ -440,6 +440,12 @@ void discover_keypads(lv_display_t* display) {
 #endif
 
 } // namespace
+
+void press_key(uint32_t key) {
+    if (!screen_key_listener || !screen_key_listener(key, screen_key_listener_user_data)) {
+        dispatch_nav_key(key);
+    }
+}
 
 void init_key_input(lv_display_t* display) {
 #if !USE_DESKTOP
