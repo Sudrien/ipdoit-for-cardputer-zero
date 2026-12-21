@@ -101,6 +101,9 @@ void NavBar::build() {
         buttons_[i]->build();
         buttons_[i]->fit_label();
         lv_obj_align(buttons_[i]->root(), LV_ALIGN_LEFT_MID, kKeyCentreX[i] - kButtonWidth / 2, 0);
+        // Not in the simulator's key group: there ENTER, let go, would click
+        // the focused one, after the page has already had the key.
+        lv_group_remove_obj(buttons_[i]->root());
         platform::register_nav_button(i, buttons_[i]->root());
     }
 
