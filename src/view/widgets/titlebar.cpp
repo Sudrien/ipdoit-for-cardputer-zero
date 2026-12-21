@@ -77,7 +77,8 @@ std::string arrows_for(viewmodel::BaseViewModel& vm) {
         case model::AppPage::Log:
             return ICON_CARET_LEFT + up_down + ICON_CARET_RIGHT;
         case model::AppPage::AddRule:
-            return vm.form_field_editable(vm.form_field()) ? std::string() : up_down;
+            return vm.form_field_editable(vm.form_field()) ? std::string()
+                                                           : ICON_CARET_LEFT + up_down + ICON_CARET_RIGHT;
         case model::AppPage::Confirm:
         case model::AppPage::Message:
             return up_down;

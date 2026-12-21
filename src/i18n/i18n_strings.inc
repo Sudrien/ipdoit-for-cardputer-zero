@@ -57,9 +57,9 @@
 {"My network (whitelisted)", "我的网络（白名单）", "マイネットワーク（ホワイトリスト）"},
 {"My network (any network)", "我的网络（任意网络）", "マイネットワーク（全ネットワーク）"},
 {"address...", "地址…", "アドレス…"},
-{"TAB changes < >. Presets: 1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS",
- "TAB 切换 < >。预设：1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS",
- "TAB で < > を切替。プリセット: 1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS"},
+{"Presets: 1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS",
+ "预设：1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS",
+ "プリセット: 1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS"},
 
 // ---- Form and free-form errors (from fw::validate_form / validate_freeform)
 {"pick an action", "请选择动作", "アクションを選んでください"},

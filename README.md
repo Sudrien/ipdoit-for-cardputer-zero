@@ -54,7 +54,7 @@ features.
 | Ports | `Up`/`Down` select, `Enter` Blocked > LAN > Allowed, `U` undo |
 | Networks | `Up`/`Down` select, `Enter` toggle current network, `D` remove from whitelist |
 | Log | `Up`/`Down` select, `Enter` details (program, package, remote addresses), `Tab` All > In > Out > Store apps > No package > UFW log, `L` ufw logging off > low > medium, `D`/`Del` clear the list (history is kept) |
-| Add rule | `Up`/`Down` field, `Tab`/`Shift`+`Tab` change choice (on a text field: next field), `1`-`5` preset, `Enter` check |
+| Add rule | `Up`/`Down` field, `Left`/`Right` or `Tab`/`Shift`+`Tab` change a choice, as the red arrows beside it show (on a text field `Tab` is the next field), `1`-`5` preset, `Enter` check |
 | Confirm | `Enter` apply (twice when there is a warning), `Esc` cancel |
 
 The bottom row has a word over each of the keys `6` to `8` that does something on the page;
@@ -182,7 +182,7 @@ backups.
 | <img src="./screenshot/ipdoit-rules.png" alt="Rules page" width="320" /> | <img src="./screenshot/ipdoit-ports.png" alt="Ports page" width="320" /> |
 | **Rules**: ufw rules in match order | **Ports**: Enter cycles Blocked, LAN, Allowed |
 | <img src="./screenshot/ipdoit-networks.png" alt="Networks page" width="320" /> | <img src="./screenshot/ipdoit-form.png" alt="Add rule form" width="320" /> |
-| **Networks**: current network and whitelist | **Add rule**: Tab changes values, 1-5 presets |
+| **Networks**: current network and whitelist | **Add rule**: Left/Right change values, 1-5 presets |
 | <img src="./screenshot/ipdoit-log.png" alt="Log page" width="320" /> | <img src="./screenshot/ipdoit-log-details.png" alt="Log details" width="320" /> |
 | **Log**: programs, ports, in and out; yellow has no package | **Log details**: executable, package, remote addresses |
 | <img src="./screenshot/ipdoit-log-nopackage.png" alt="Log, No package filter" width="320" /> | <img src="./screenshot/ipdoit-log-ufw.png" alt="Log, UFW log filter" width="320" /> |

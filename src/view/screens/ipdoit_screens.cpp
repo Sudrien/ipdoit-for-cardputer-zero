@@ -4,9 +4,11 @@
 
 #include "ipdoit_screens.h"
 
+#include "arrow.h"
 #include "i18n.h"
 #include "screen_style.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace screen {
@@ -164,6 +166,23 @@ void IpdoitScreen::fill_list(lv_obj_t* list, const std::vector<std::string>& row
         lv_obj_update_layout(list);
         lv_obj_scroll_to_view(selected_row, LV_ANIM_OFF);
     }
+}
+
+void IpdoitScreen::arrows_on_selected(lv_obj_t* list, int selected, int32_t column) {
+    using view::widgets::Arrow;
+    if (selected < 0 || selected >= static_cast<int>(lv_obj_get_child_count(list))) return;
+    auto* row = lv_obj_get_child(list, selected);
+    auto* value = lv_obj_get_child(row, 1);
+    if (!value) return;
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(value), lv_obj_get_style_text_font(value, LV_PART_MAIN), 0, 0,
+                     LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const int32_t gap = 5;
+    const int32_t slot = view::widgets::arrow_w(Arrow::Left) + gap;
+    auto* less = view::widgets::arrow(row, Arrow::Left);
+    lv_obj_align(less, LV_ALIGN_LEFT_MID, column - slot, 0);
+    auto* more = view::widgets::arrow(row, Arrow::Right);
+    lv_obj_align(more, LV_ALIGN_LEFT_MID, column + std::min<int32_t>(size.x, lv_obj_get_width(value)) + gap, 0);
 }
 
 bool IpdoitScreen::handle_main_keys(uint32_t key) {
@@ -535,20 +554,23 @@ void AddRuleScreen::refresh() {
             value += focus ? "_" : "";
             if (value.empty()) value = "-";
         }
-        else {
-            value = "< " + value + " >";
-        }
         rows.push_back(std::string(BaseViewModel::form_field_label(f)) + "\t" + value);
         tones.push_back(kToneNormal);
     }
-    fill_list(list_, rows, selected, tones, {0, 74});
+    // The values stand one arrow in, so that they do not move as the
+    // selection does.
+    constexpr int32_t kValueColumn = 86;
+    fill_list(list_, rows, selected, tones, {0, kValueColumn});
+    if (selected >= 0 && !vm.form_field_editable(vm.form_field())) {
+        arrows_on_selected(list_, selected, kValueColumn);
+    }
     if (!vm.form_error().empty()) {
         lv_label_set_text(footer_, vm.form_error().c_str());
         set_tone(footer_, kToneBad);
     }
     else {
         lv_label_set_text(footer_,
-                          tr("TAB changes < >. Presets: 1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS"));
+                          tr("Presets: 1 SSH 2 HTTP 3 HTTPS 4 DNS 5 mDNS"));
         set_muted(footer_);
     }
 }
@@ -584,7 +606,10 @@ bool AddRuleScreen::handle_key(uint32_t key) {
             break;
     }
     if (!text_field) {
-        // Letter arrows (F X) and presets on choice fields; values change with Tab
+        // Letter arrows and presets on choice fields: Z and C (or Tab) change
+        // the value, as the red arrows beside it say.
+        if (is_left(key)) { vm.form_cycle(-1); return true; }
+        if (is_right(key)) { vm.form_cycle(1); return true; }
         if (is_up(key)) { vm.form_move(-1); return true; }
         if (is_down(key)) { vm.form_move(1); return true; }
         if (key >= '1' && key <= '5') { vm.form_apply_preset(static_cast<int>(key - '1')); return true; }

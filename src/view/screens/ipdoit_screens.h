@@ -31,6 +31,9 @@ protected:
     // Rows may contain '\t'-separated columns placed at the x offsets in `columns`.
     void fill_list(lv_obj_t* list, const std::vector<std::string>& rows, int selected,
                    const std::vector<int>& tones = {}, const std::vector<int>& columns = {});
+    // Red arrows either side of the selected row's second column, for a value
+    // that left and right change, as in Defeatist Music Player's settings.
+    void arrows_on_selected(lv_obj_t* list, int selected, int32_t column);
     // Shared Left/Right page switching on main pages. Returns true if handled.
     bool handle_main_keys(uint32_t key);
 

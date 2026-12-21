@@ -53,7 +53,7 @@ PageHelp help_for(model::AppPage page) {
                              {"TAB", "Filter: in, out, store, ..."}, {"L", "ufw logging level"},
                              {"D / DEL", "Clear list"}}}, 5};
         case model::AppPage::AddRule:
-            return {"ADD RULE", {{{"UP / DOWN", "Field"}, {"TAB / S-TAB", "Change choice"},
+            return {"ADD RULE", {{{"UP / DOWN", "Field"}, {"< > / TAB", "Change choice"},
                                   {"1 - 5", "Preset (on a choice)"}, {"ENTER", "Check rule"},
                                   {"ESC", "Back"}}}, 5};
         case model::AppPage::FreeForm:
