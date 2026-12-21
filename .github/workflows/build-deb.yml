@@ -118,17 +118,26 @@ jobs:
             echo "::error::app-builder.json version ($version) differs from CMakeLists.txt ($cmake_version)"
             exit 1
           fi
+          prerelease=""
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             tag_version="${GITHUB_REF_NAME#v}"
             if [ "${tag_version%%-*}" != "$version" ]; then
               echo "::error::tag $GITHUB_REF_NAME does not match version $version"
               exit 1
             fi
+            if [[ "$tag_version" == *-* ]]; then
+              prerelease="${tag_version#*-}"      # v0.3.0-pre1 -> pre1, Debian's 0.3.0~pre1
+              if ! [[ "$prerelease" =~ ^[A-Za-z0-9.]+$ ]]; then
+                echo "::error::tag $GITHUB_REF_NAME: the suffix may have letters, digits and dots only"
+                exit 1
+              fi
+            fi
           fi
           {
             echo "package=$package"
             echo "version=$version"
-            echo "deb=${package}_${version}_arm64.deb"
+            echo "prerelease=$prerelease"
+            echo "deb=${package}_${version}${prerelease:+_$prerelease}_arm64.deb"
           } >> "$GITHUB_OUTPUT"
 
       # The device sysroot (sdk_bsp.tar.gz) and FetchContent sources land in .cache.
@@ -140,7 +149,12 @@ jobs:
           restore-keys: cp0-cache-
 
       - name: Build and package
-        run: cmake --workflow --preset cp0-cross-package
+        env:
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          # a cache variable: set by this configure, kept by the workflow preset's own
+          cmake --preset cp0-cross -DAPP_DEBIAN_PRERELEASE="$PRERELEASE"
+          cmake --workflow --preset cp0-cross-package
 
       - name: Check and rename the package
         run: |
@@ -201,6 +215,8 @@ jobs:
           [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$DEB" --clobber
+            # made by hand, perhaps, without the box ticked
+            if [[ "$TAG" == *-* ]]; then gh release edit "$TAG" --prerelease; fi
           else
             gh release create "$TAG" "$DEB" --title "$TAG" --generate-notes --verify-tag "${prerelease[@]}"
           fi
