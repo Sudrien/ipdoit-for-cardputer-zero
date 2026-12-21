@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Cross-builds the arm64 .deb for CardputerZero on pull requests and v* tags.
+# ctest runs first, on the host: if it fails, no tag is moved and nothing is built.
 # If a pushed tag does not match the version in app-builder.json / CMakeLists.txt, the
 # "version" job commits the tag's version to the default branch and moves the tag onto
 # that commit before building (only when the tag is on the tip of the default branch).
@@ -33,7 +34,36 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  # The tests need no display or device. ctest does not build them, so each is
+  # named here; one that is left out fails as not run.
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ninja-build libpng-dev libjpeg-dev libfmt-dev \
+            libsdl2-dev libfreetype-dev zlib1g-dev
+
+      - name: Ensure CMake 3.31 or newer
+        run: |
+          have=$(cmake --version 2>/dev/null | head -n1 | awk '{print $3}')
+          if [ -z "$have" ] || [ "$(printf '%s\n' 3.31 "$have" | sort -V | head -n1)" != 3.31 ]; then
+            pipx install "cmake>=3.31"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build and run the tests
+        run: |
+          cmake --preset linux-x86-64
+          cmake --build --preset linux-x86-64-dbg --target fw_tests i18n_tests backlight_tests
+          ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure --no-tests=error
+
   version:
+    needs: test
     runs-on: ubuntu-24.04
     permissions:
       contents: write
