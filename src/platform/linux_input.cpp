@@ -43,6 +43,7 @@ constexpr uint32_t kLongPressMs = 700;
 #if !USE_DESKTOP
 struct EvdevKeypad {
     int fd{-1};
+    bool built_in{false};
     bool shift{false};
     lv_indev_state_t state{LV_INDEV_STATE_RELEASED};
     uint32_t key{0};
@@ -256,6 +257,35 @@ uint32_t map_evdev_key(uint16_t code, bool shift) {
     return 0;
 }
 
+// The blue marks. With Sym the CardputerZero's keyboard sends codes borrowed
+// from other keys -- 39, a US keyboard's ;, for # -- and no Shift. The codes
+// are m5stack/m5stack-linux-dtoverlays' tca8418_m5stack.dts, what they stand
+// for its tca8418_keypad_m5stack_keymap.map. None is a code that keyboard
+// sends without Sym, and only its codes mean this. 0 for any other.
+uint32_t sym_key(uint16_t code) {
+    static constexpr struct {
+        uint16_t code;
+        char mark;
+    } kMarks[] = {
+        {26, '!'}, {27, '@'}, {39, '#'}, {40, '$'}, {41, '%'}, {43, '^'}, {51, '&'}, {52, '*'},
+        {53, '('}, {94, ')'}, {55, '~'}, {69, '`'}, {70, '_'}, {71, '-'}, {72, '+'}, {73, '='},
+        {74, '['}, {75, ']'}, {76, '{'}, {77, '}'}, {79, ';'}, {80, ':'}, {81, '\''}, {82, '"'},
+        {83, '<'}, {85, '>'}, {86, '\\'}, {89, '|'}, {90, ','}, {91, '.'}, {92, '/'}, {93, '?'},
+    };
+    for (const auto& entry : kMarks) {
+        if (entry.code == code) {
+            return static_cast<uint32_t>(entry.mark);
+        }
+    }
+    return 0;
+}
+
+// The board's own keyboard, on I2C, rather than a USB one.
+bool is_built_in(int fd) {
+    input_id id{};
+    return ioctl(fd, EVIOCGID, &id) >= 0 && id.bustype == BUS_I2C;
+}
+
 bool has_nav_keys(int fd) {
     unsigned long key_bits[(KEY_MAX / (sizeof(unsigned long) * 8)) + 1] = {};
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0) {
@@ -292,7 +322,8 @@ void evdev_read_cb(lv_indev_t* indev, lv_indev_data_t* data) {
             continue;
         }
 
-        const auto key = map_evdev_key(input.code, keypad->shift);
+        const auto mark = keypad->built_in ? sym_key(input.code) : 0;
+        const auto key = mark ? mark : map_evdev_key(input.code, keypad->shift);
         if (!key || input.value == 2) {
             continue;
         }
@@ -326,6 +357,7 @@ void evdev_delete_cb(lv_event_t* event) {
 lv_indev_t* create_keypad_from_fd(int fd) {
     auto* keypad = new EvdevKeypad;
     keypad->fd = fd;
+    keypad->built_in = is_built_in(fd);
 
     auto* indev = lv_indev_create();
     if (!indev) {
