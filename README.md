@@ -78,6 +78,8 @@ Hold `Esc` for 3 s to quit, from any page, typing or help included. Half a secon
 says so; let go before the 3 s, nothing happens. `Fn`+`H` shows help for
 the current page.
 `Fn`+`U` and `Fn`+`I` make the screen dimmer and brighter, on every page.
+Print Screen saves the screen as a PNG, `~/Pictures/Screenshots/ipdoit_<date>_<time>.png`; the folder is
+made if it is not there.
 
 ## How it works
 
