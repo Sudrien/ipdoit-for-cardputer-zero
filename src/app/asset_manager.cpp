@@ -37,6 +37,9 @@ constexpr const char* kNotoSansCjkRegular =
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
 constexpr const char* kNotoSansCjkBold =
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc";
+// Debian's fonts-noto-cjk has Bold, not Medium (that is in -extra).
+constexpr const char* kNotoSansCjkBoldDebian =
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc";
 #endif
 
 bool path_exists(const std::filesystem::path& path) {
@@ -51,7 +54,8 @@ std::filesystem::path weakly_canonical_path(const std::filesystem::path& path) {
 }
 
 // CJK fonts tried, in order, when the language needs one (see load_cjk_font). The
-// launcher's font comes first: it is on every device (package applaunch), Noto CJK may not be.
+// launcher's font comes first (package applaunch); the package depends on it and on Noto CJK,
+// and the rest are for the simulator.
 const char* const kCjkFonts[] = {
     "/usr/share/APPLaunch/share/font/AlibabaPuHuiTi-3-55-Regular.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -223,6 +227,9 @@ lv_font_t* AssetManager::load_standard_font(uint32_t size, StandardFontWeight we
     const char* path = weight == StandardFontWeight::Regular
                            ? kNotoSansCjkRegular
                            : kNotoSansCjkBold;
+    if (weight != StandardFontWeight::Regular && !path_exists(path)) {
+        path = kNotoSansCjkBoldDebian;
+    }
     auto* font = load_font(path, size);
     if (font) {
         font->fallback = fallback_font(size);

@@ -169,7 +169,8 @@ picks another.
 | `/etc/ipdoit-for-cardputer-zero/whitelist.conf`, `mynet-rules.conf` | whitelist and My network templates |
 | `/var/lib/ipdoit-for-cardputer-zero/backups/` | undo backups |
 
-Depends on `ufw`, `sudo` and `iproute2`. There is no systemd service. Removing the package
+Depends on `ufw`, `sudo` and `iproute2`, and for Chinese and Japanese on `applaunch` (the
+launcher, for its AlibabaPuHuiTi) and `fonts-noto-cjk`. There is no systemd service. Removing the package
 takes the live My network rules out of ufw; purging also deletes `/etc/ipdoit-for-cardputer-zero` and the
 backups.
 
