@@ -522,6 +522,19 @@ if(IPDOIT_BUILD_TESTS)
     add_executable(backlight_tests tests/backlight_tests.cpp src/platform/backlight.cpp)
     target_include_directories(backlight_tests PRIVATE src/platform)
     add_test(NAME backlight_tests COMMAND backlight_tests "${CMAKE_CURRENT_BINARY_DIR}")
+    # The board's side of linux_input.cpp, on pipes for devices.
+    add_executable(input_tests tests/input_tests.cpp src/platform/linux_input.cpp)
+    target_include_directories(input_tests PRIVATE src/platform)
+    target_compile_options(input_tests PRIVATE -UUSE_DESKTOP -DUSE_DESKTOP=0
+                           -U_FORTIFY_SOURCE  # with it, read is another function
+                           # LVGL as it was built here, whatever USE_DESKTOP says
+                           -DLV_CONF_SUPPRESS_DEFINE_CHECK -ULV_CONF_PATH
+                           "-DLV_CONF_PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/src/config/lv_conf_desktop.h\"")
+    target_compile_definitions(input_tests PRIVATE
+        "APP_KEY_INPUT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/input_tests.tmp\"")
+    target_link_options(input_tests PRIVATE -Wl,--wrap=ioctl -Wl,--wrap=read)
+    target_link_libraries(input_tests PRIVATE lvgl)
+    add_test(NAME input_tests COMMAND input_tests)
 endif()
 
 # ====================================================

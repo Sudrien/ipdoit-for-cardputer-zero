@@ -37,6 +37,10 @@ void set_screen_key_listener(ScreenKeyListener listener, void* user_data);
 void clear_screen_key_listener(ScreenKeyListener listener, void* user_data);
 // A key straight to the screen, then the nav bar, past the global listener.
 void press_key(uint32_t key);
+// Which keys go on while held, as pressed again and again: asked as a key goes
+// down and at each repeat. The brightness keys always do.
+using RepeatFilter = bool (*)(uint32_t key, void* user_data);
+void set_repeat_filter(RepeatFilter filter, void* user_data);
 const char* describe_key(uint32_t key);
 
 } // namespace platform

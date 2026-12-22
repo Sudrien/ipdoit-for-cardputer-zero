@@ -59,7 +59,7 @@ jobs:
       - name: Build and run the tests
         run: |
           cmake --preset linux-x86-64
-          cmake --build --preset linux-x86-64-dbg --target fw_tests i18n_tests backlight_tests
+          cmake --build --preset linux-x86-64-dbg --target fw_tests i18n_tests backlight_tests input_tests
           ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure --no-tests=error
 
   version:
