@@ -2,6 +2,7 @@
 #
 # Cross-builds the arm64 .deb for CardputerZero on pull requests and v* tags.
 # ctest runs first, on the host: if it fails, no tag is moved and nothing is built.
+# The .deb is installed and started on Debian 13 before it is released.
 # If a pushed tag does not match the version in app-builder.json / CMakeLists.txt, the
 # "version" job commits the tag's version to the default branch and moves the tag onto
 # that commit before building (only when the tag is on the tip of the default branch).
@@ -116,6 +117,10 @@ jobs:
   build:
     needs: version
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write      # the signed build record
+      attestations: write
     outputs:
       deb: ${{ steps.meta.outputs.deb }}
       version: ${{ steps.meta.outputs.version }}
@@ -214,14 +219,72 @@ jobs:
             echo "::warning::package contains systemd service units; the store rejects ones that run as root"
           fi
 
+      # A signed record that this .deb, by its SHA-256, was built here:
+      #   gh attestation verify <file> --repo Sudrien/ipdoit-for-cardputer-zero
+      # It names the commit the tag was pushed on; where "version" then moved the
+      # tag, that is the one before. Not on a pull request, which a fork cannot be
+      # given the permissions for.
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/${{ steps.meta.outputs.deb }}
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.meta.outputs.deb }}
           path: dist/${{ steps.meta.outputs.deb }}
           if-no-files-found: error
 
-  release:
+  # The package on Debian 13, the device's system, before it is released: its
+  # Depends are written by hand, and what they leave out is found here. The
+  # launcher, which is not Debian's, has a stand-in. There is no screen, so the
+  # app reads its settings and stops at the display: that far is a pass.
+  install:
     needs: build
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.deb }}
+
+      - name: Install and start it
+        shell: bash
+        env:
+          DEB: ${{ needs.build.outputs.deb }}
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          mkdir -p applaunch/DEBIAN
+          printf '%s\n' 'Package: applaunch' 'Version: 0' 'Architecture: all' \
+            'Maintainer: none <none@localhost>' 'Description: stands in for the launcher' \
+            > applaunch/DEBIAN/control
+          dpkg-deb --build applaunch applaunch.deb
+          apt-get install -y -qq --no-install-recommends ./applaunch.deb "./$DEB"
+
+          # Every program in it: its libraries, and what it wants of them.
+          programs=0
+          for f in $(dpkg -L ipdoit-for-cardputer-zero); do
+            if [ -f "$f" ] && [ "$(head -c 4 "$f" | tr -d '\0' | tail -c 3)" = ELF ]; then
+              programs=$((programs + 1))
+              ldd -r "$f" > ldd.txt 2>&1 || true
+              if grep -E 'not found|undefined symbol|not a dynamic' ldd.txt; then
+                echo "::error::$f: Depends leaves out a library it needs"
+                exit 1
+              fi
+            fi
+          done
+          test "$programs" -gt 0
+          test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+
+          LANG=C.UTF-8 timeout 60 ipdoit-for-cardputer-zero > start.txt 2>&1 || true
+          cat start.txt
+          grep -q 'loaded config: /etc/ipdoit-for-cardputer-zero.conf' start.txt
+          grep -q 'failed to initialize display' start.txt
+
+  release:
+    needs: [build, install]
     if: >-
       startsWith(github.ref, 'refs/tags/v') &&
       (github.event_name == 'push' || inputs.publish)

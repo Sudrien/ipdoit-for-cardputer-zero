@@ -519,6 +519,13 @@ On your device, install the copied package with `apt` and replace the package fi
 sudo apt install --no-install-recommends ./ipdoit-for-cardputer-zero_v<version>_arm64.deb
 ```
 
+A release's package is installed and started on Debian 13 before it is published, and
+carries a signed record of its build, which `gh` checks:
+
+```bash
+gh attestation verify <file>.deb --repo Sudrien/ipdoit-for-cardputer-zero
+```
+
 
 ## Development Guide
 
